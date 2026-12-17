@@ -20,7 +20,7 @@ module.exports = category('ops', 'غرفة العمليات: بلاغات ولا
     const rows = Object.entries(c.g.duty).filter(([, d]) => !s || d.sector === s.id);
     return c.info(`📡 الوحدات (${rows.length})`, list(rows, ([id, d]) => { const m = c.g.members[id]; return `${m?.callsign ? `\`${m.callsign}\`` : ''} <@${id}> — ${RANKS[m?.rank ?? 17].name} — ${m?.mood ? STATUSES.find((x) => x[0] === m.mood)?.[1] : '🟢 متاح'} — ${fmtDur(dutyElapsed(d))}`; }, 25), null, { color: s?.color });
   }),
-  cmd('dispatch', 'إنشاء بلاغ/نداء عمليات جديد', [o.str('description', 'وصف البلاغ', true), o.str('location', 'الموقع', true), o.choice('priority', 'الأولوية', false, PRI), o.sector()], 'member', async (c) => {
+  cmd('dispatch', 'إنشاء بلاغ/نداء عمليات جديد', [o.str('description', 'وصف البلاغ', true), o.str('location', 'الموقع', true), o.int('priority', 'الأولوية', false, { choices: PRI.map(([name, value]) => ({ name, value })) }), o.sector()], 'member', async (c) => {
     const s = c.str('sector') ? c.sector() : c.sector(); if (!s) return c.err('حدد قطاعاً.');
     const call = { id: c.nextId('call'), sector: s.id, desc: clip(c.str('description'), 400), loc: clip(c.str('location'), 100), priority: c.int('priority') || 1, by: c.uid, at: Date.now(), status: 'open', units: [] };
     c.g.records.calls.push(call); c.save();
