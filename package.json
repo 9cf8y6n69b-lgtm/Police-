@@ -1,0 +1,14 @@
+{
+  "name": "shulah-security-bot",
+  "version": "1.0.0",
+  "description": "بوت قطاع الشعلة الأمني - نظام عسكري متكامل لإدارة القطاعات",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "check": "node test/validate.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  },
+  "engines": { "node": ">=18" }
+}
