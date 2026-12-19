@@ -1,7 +1,7 @@
 // قائمة المساعدة: قسم -> أمر -> شرح وطريقة وتعديل
 const { StringSelectMenuBuilder, RoleSelectMenuBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const db = require('../db');
-const { card, row, eph, isHigh } = require('../utils');
+const { card, row, eph, isHigh, icon } = require('../utils');
 const { CATS, optsUsage } = require('../meta');
 const SAMPLE = { user: '@عضو', role: '@رتبة', channel: '#شات', int: '5' };
 
@@ -12,7 +12,7 @@ function page(client, key, p) {
     .addOptions(list.map(c => ({ label: c.name, value: c.name, description: (c.desc || '-').slice(0, 100) }))))];
   if (total > 1) rows.push(row(...[['السابق', p - 1], ['التالي', p + 1]].map(([t, n]) =>
     new ButtonBuilder().setCustomId(`h:page:${key}:${n}`).setLabel(t).setStyle(ButtonStyle.Secondary).setDisabled(n < 0 || n >= total))));
-  return card(`## ${CATS[key]}\n${list.map(c => `• \`${c.name}\` — ${c.desc || '-'}`).join('\n')}\n-# صفحة ${p + 1}/${total} • اختر أمر من القائمة لعرضه وتعديله`, { rows });
+  return card(`## ${icon('c_' + key)} ${CATS[key]}\n${list.map(c => `• \`${c.name}\` — ${c.desc || '-'}`).join('\n')}\n-# صفحة ${p + 1}/${total} • اختر أمر من القائمة لعرضه وتعديله`, { rows });
 }
 const EXAMPLES = {
   setstatus: 'streaming Norv', say: '#شات هلا والله', embed: '#شات هلا والله', timeout: '@عضو 10m', prison: '@عضو 30m',

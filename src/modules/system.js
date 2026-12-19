@@ -34,7 +34,7 @@ const commands = [
   { name: 'help', aliases: ['مساعدة', 'اوامر'], category: 'info', async run({ msg, g, client }) {
     const counts = {}; client.commands.forEach(c => { counts[c.category] = (counts[c.category] || 0) + 1; });
     const sel = new StringSelectMenuBuilder().setCustomId('help:cat').setPlaceholder('اختر القسم لعرض أوامره')
-      .addOptions(Object.entries(CATS).filter(([k]) => counts[k]).map(([k, v]) => ({ label: v, value: k, description: `${counts[k]} أمر` })));
+      .addOptions(Object.entries(CATS).filter(([k]) => counts[k]).map(([k, v]) => ({ label: v, value: k, description: `${counts[k]} أمر`, ...(emo('c_' + k) ? { emoji: { id: emo('c_' + k).id, name: emo('c_' + k).name } } : {}) })));
     await msg.channel.send({ files: [imgFile('help.png', 'help.png')], components: [row(sel)] });
     return { silent: true };
   } },

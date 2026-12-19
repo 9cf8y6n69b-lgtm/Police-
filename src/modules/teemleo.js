@@ -1,21 +1,21 @@
 // Teem Leo: رتب بالرياكشن، التوب، ايمبيد+زر، أوامر إدارية إضافية، أمر المالك
 const { ModalBuilder, TextInputBuilder, TextInputStyle, ButtonBuilder, ButtonStyle, Events, PermissionFlagsBits: P } = require('discord.js');
 const db = require('../db');
-const { UserError, usage, idOf, getMember, findRole, findChannel, checkRole, checkHierarchy, applyOverwrite, card, eph, btn, row, send, dm, sleep } = require('../utils');
+const { UserError, usage, idOf, getMember, findRole, findChannel, checkRole, checkHierarchy, applyOverwrite, card, eph, btn, row, send, dm, sleep, emo, icon } = require('../utils');
 
 const OWNER = '1345715711095472280'; // الوحيد المسموح له بأمر الحذف الشامل
 const DANGER = P.Administrator | P.ManageGuild | P.ManageRoles | P.ManageChannels | P.BanMembers | P.KickMembers | P.ManageWebhooks | P.ManageMessages | P.MentionEveryone;
 const dangerous = r => (r.permissions.bitfield & DANGER) !== 0n;
 const key = s => { const m = /<a?:\w+:(\d+)>/.exec(s || ''); return m ? m[1] : s; };
-const eb = (id, label, e, dis = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(e).setStyle(ButtonStyle.Secondary).setDisabled(dis);
+const eb = (id, label, k, dis = false) => { const b = new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(ButtonStyle.Secondary).setDisabled(dis); const e = emo(k); if (e) b.setEmoji({ id: e.id, name: e.name }); return b; };
 const mk = (name, aliases, desc, run, extra = {}) => ({ name, aliases, category: extra.category || 'admin', desc, noSlash: true, run, ...extra });
 
 // ---------- توب ----------
 function topCard(g, type) {
   const arr = Object.entries(g.xp).map(([id, u]) => [id, u[type] || 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  const medal = ['🥇', '🥈', '🥉'];
-  const text = `## 🏆 توب ${type === 'voice' ? '🎙️ الفويس' : '💬 الشات'}\n` + (arr.length ? arr.map(([id, v], i) => `${medal[i] || `**${i + 1}.**`} <@${id}> — \`${v}\` XP`).join('\n') : '😴 ما فيه نشاط للحين.');
-  return card(text, { rows: [row(eb('top:chat', 'توب الشات', '💬', type === 'chat'), eb('top:voice', 'توب الفويس', '🎙️', type === 'voice'))] });
+  const medal = [icon('medal1'), icon('medal2'), icon('medal3')];
+  const text = `## ${icon('trophy')} توب ${type === 'voice' ? `${icon('mic')} الفويس` : `${icon('chat')} الشات`}\n` + (arr.length ? arr.map(([id, v], i) => `${medal[i] || `**${i + 1}.**`} <@${id}> — \`${v}\` XP`).join('\n') : `${icon('zzz')} ما فيه نشاط للحين.`);
+  return card(text, { rows: [row(eb('top:chat', 'توب الشات', 'chat', type === 'chat'), eb('top:voice', 'توب الفويس', 'mic', type === 'voice'))] });
 }
 const topCmd = (name, aliases, type) => mk(name, aliases, type === 'voice' ? 'توب الفويس' : type === 'chat' ? 'توب الشات' : 'توب الشات والفويس', async ({ msg, g }) => {
   await msg.channel.send(topCard(g, type || 'chat')); return { silent: true };
@@ -64,7 +64,7 @@ const commands = [
 
   // ---------- ايمبيد + زر ----------
   mk('button', ['زر', 'امبيد-زر', 'embedbtn'], 'إرسال إمبد/صورة مع زر (رابط أو رتبة أو رد)', async ({ msg }) => {
-    await msg.channel.send(card('🎨 اضغط الزر لتصميم الرسالة والزر.', { rows: [row(eb('eb:open:' + msg.author.id, 'تصميم', '🎨'))] }));
+    await msg.channel.send(card(`${icon('palette')} اضغط الزر لتصميم الرسالة والزر.`, { rows: [row(eb('eb:open:' + msg.author.id, 'تصميم', 'palette'))] }));
     return { silent: true };
   }, { category: 'channels' }),
 
@@ -81,7 +81,7 @@ const commands = [
   }),
   mk('nuke', ['نيوك', 'تنظيف-كامل'], 'مسح كل رسائل الروم (يعيد إنشاءه)', async ({ msg }) => {
     const old = msg.channel, c = await old.clone({ position: old.rawPosition }).catch(() => { throw new UserError('ما قدرت أعيد إنشاء الروم.'); });
-    await old.delete().catch(() => {}); await c.send(card('🧹 تم تنظيف الروم بالكامل.')); return { silent: true };
+    await old.delete().catch(() => {}); await c.send(card(`${icon('broom')} تم تنظيف الروم بالكامل.`)); return { silent: true };
   }, { category: 'channels' }),
   mk('lockall', ['قفل-الكل'], 'قفل الكتابة في كل الرومات', async ({ msg }) => {
     for (const c of msg.guild.channels.cache.filter(c => c.isTextBased() && !c.isThread() && !c.isVoiceBased()).values()) { await c.permissionOverwrites.edit(msg.guild.roles.everyone, { SendMessages: false }).catch(() => {}); await sleep(250); }
@@ -101,7 +101,7 @@ const commands = [
   // ---------- حذف كل الرومات والرتب: للمالك فقط ----------
   mk('nukeall', ['دمار', 'destroy'], 'حذف كل الرومات والرتب (مالك محدد فقط)', async ({ msg }) => {
     if (msg.author.id !== OWNER) throw new UserError('هذا الأمر لمالك البوت فقط.');
-    await msg.channel.send(card('⚠️ **تحذير:** سيتم حذف كل الرومات وكل الرتب. هل أنت متأكد؟', { rows: [row(eb('nk:yes', 'تأكيد الحذف', '💥'), eb('nk:no', 'إلغاء', '❌'))] }));
+    await msg.channel.send(card(`${icon('warn')} **تحذير:** سيتم حذف كل الرومات وكل الرتب. هل أنت متأكد؟`, { rows: [row(eb('nk:yes', 'تأكيد الحذف', 'burst'), eb('nk:no', 'إلغاء', 'decline'))] }));
     return { silent: true };
   }, { category: 'settings', ownerOnly: true }),
 ];
@@ -119,7 +119,7 @@ async function interaction(i) {
     const keep = await guild.channels.create({ name: 'teem-leo', type: 0 });
     for (const c of guild.channels.cache.filter(c => c.id !== keep.id && !c.isThread()).values()) { await c.delete().catch(() => {}); await sleep(300); }
     for (const r of guild.roles.cache.filter(r => !r.managed && r.id !== guild.id && r.position < me.roles.highest.position).values()) { await r.delete().catch(() => {}); await sleep(300); }
-    await keep.send(card('💥 تم حذف كل الرومات والرتب.')).catch(() => {});
+    await keep.send(card(`${icon('burst')} تم حذف كل الرومات والرتب.`)).catch(() => {});
     return true;
   }
   // ايمبيد + زر
@@ -155,7 +155,7 @@ async function interaction(i) {
     const p = card(text, { media: img ? [img] : [], rows: [row(b)] });
     p.components[0].setAccentColor(0x000000);
     await i.channel.send(p).catch(() => {});
-    await i.reply(eph('✅ تم الإرسال.')); return true;
+    await i.reply(eph(`${icon('success')} تم الإرسال.`)); return true;
   }
   if (i.isButton() && id.startsWith('eb:role:')) {
     const role = i.guild.roles.cache.get(id.split(':')[2]);
@@ -163,7 +163,7 @@ async function interaction(i) {
     try {
       const has = i.member.roles.cache.has(role.id);
       await (has ? i.member.roles.remove(role) : i.member.roles.add(role));
-      await i.reply(eph(has ? `➖ تم سحب <@&${role.id}>` : `✅ تم إعطاؤك <@&${role.id}>`));
+      await i.reply(eph(has ? `${icon('minus')} تم سحب <@&${role.id}>` : `${icon('success')} تم إعطاؤك <@&${role.id}>`));
     } catch { await i.reply(eph('ما قدرت أعدل رتبتك.')); }
     return true;
   }
