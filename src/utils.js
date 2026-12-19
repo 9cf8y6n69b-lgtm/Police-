@@ -46,7 +46,7 @@ const eph = t => card(t, { flags: MessageFlags.Ephemeral });
 
 const ok = msg => react(msg, 'success');
 async function fail(msg, text, secs = 8) {
-  const m = await msg.reply({ ...v2('❌ ' + text), allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
+  const m = await msg.reply({ ...v2(icon('decline') + ' ' + text), allowedMentions: { parse: [], repliedUser: false } }).catch(() => null);
   if (m) setTimeout(() => m.delete().catch(() => {}), secs * 1000);
 }
 const send = (msg, text) => msg.reply({ ...v2(text), allowedMentions: { parse: [], repliedUser: false } });

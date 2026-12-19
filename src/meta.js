@@ -6,8 +6,8 @@ const reason = S('reason', 'السبب', false);
 const mt = { user: id => `<@${id}>`, role: id => `<@&${id}>`, channel: id => `<#${id}>` };
 
 const CATS = {
-  admin: '🛡️ الإدارة', roles: '🏷️ الرتب', channels: '💬 الرومات', voice: '🎙️ الصوتيات', messages: '✉️ الرسائل', protection: '🔒 الحماية',
-  jail: '⛓️ السجن والبلاك ليست', welcome: '👋 الترحيب', tickets: '🎫 التكت', auto: '⚙️ الأنظمة التلقائية', logs: '📜 اللوقات', settings: '🛠️ الإعدادات', info: 'ℹ️ عام',
+  admin: 'الإدارة', roles: 'الرتب', channels: 'الرومات', voice: 'الصوتيات', messages: 'الرسائل', protection: 'الحماية',
+  jail: 'السجن والبلاك ليست', welcome: 'الترحيب', tickets: 'التكت', auto: 'الأنظمة التلقائية', logs: 'اللوقات', settings: 'الإعدادات', info: 'عام',
 };
 const ST = ['badwords', 'spam', 'invites', 'links', 'repeat', 'imgmulti'].map(v => [v, v]);
 const META = {
