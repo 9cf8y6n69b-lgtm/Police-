@@ -31,4 +31,15 @@ client.on(Events.InteractionCreate, async i => {
 });
 client.once(Events.ClientReady, async () => { await loadEmojis(client); console.log(`جاهز: ${client.user.tag} | الأوامر: ${client.commands.size}`); });
 process.on('unhandledRejection', e => console.error('unhandled', e));
-client.login(process.env.TOKEN);
+// ===== تشخيص تسجيل الدخول =====
+console.log('[boot] TOKEN', process.env.TOKEN ? `موجود (طول ${process.env.TOKEN.length})` : 'غير موجود!');
+client.on('error', e => console.error('[client error]', e));
+client.on('warn', m => console.warn('[client warn]', m));
+client.on('shardError', e => console.error('[shardError]', e));
+client.on('shardDisconnect', (ev, id) => console.error('[shardDisconnect]', id, ev.code, ev.reason));
+client.on('shardReady', id => console.log('[shardReady]', id));
+client.rest.on('rateLimited', r => console.warn('[rateLimited]', r.route, r.timeToReset));
+const t0 = setTimeout(() => console.error('[boot] مرت 45 ثانية والبوت ما صار ready — غالباً Intents غير مفعلة أو IP محظور'), 45000);
+client.once(Events.ClientReady, () => clearTimeout(t0));
+client.login(process.env.TOKEN).then(() => console.log('[boot] login resolved'))
+  .catch(e => { console.error('[login FAILED]', e.code || '', e.message); process.exit(1); });
