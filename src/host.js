@@ -185,13 +185,13 @@ async function panel(i) {
   const c = ui.box({
     title: `${E('shield')} Bot Hosting`,
     body: `شغّل بوت جديد على نفس استضافة ${BRAND}.\nاضغط **فعل البوت**، اختر المجلد ثم الملف، وبعدها حط التوكن.\n\nالبوتات المتوفرة: **${folders().length}** • الشغّالة: **${running().length}**`,
-    rows: [ui.row(ui.btn('h:go', 'فعل البوت', 'plus'))], footer: BRAND,
+    rows: [ui.row(ui.btn('hs:go', 'فعل البوت', 'plus'))], footer: BRAND,
   });
   return i.reply(ui.msg(c));
 }
 
 function controls(name) {
-  return ui.row(ui.btn(`h:stop:${name}`, 'إيقاف', 'cross'), ui.btn(`h:restart:${name}`, 'إعادة تشغيل', 'link'), ui.btn(`h:logs:${name}`, 'السجل', 'list'));
+  return ui.row(ui.btn(`hs:stop:${name}`, 'إيقاف', 'cross'), ui.btn(`hs:restart:${name}`, 'إعادة تشغيل', 'link'), ui.btn(`hs:logs:${name}`, 'السجل', 'list'));
 }
 
 async function handle(i) {
@@ -202,7 +202,7 @@ async function handle(i) {
     const fs_ = folders();
     if (!fs_.length) return i.reply(ui.msg(ui.box({ body: `${E('cross')} ما فيه بوتات داخل \`bots/\`.\nارفع zip بالأمر \`/host upload\` أو حط مجلد البوت يدوياً.` }), { eph: true }));
     const opts = fs_.slice(0, 25).map(n => ({ label: n, value: n, description: isRunning(n) ? 'شغّال الحين' : `${entries(n).length} ملفات قابلة للتشغيل` }));
-    return i.reply(ui.msg(ui.box({ title: '1) اختر مجلد البوت', rows: [selectRow('h:folder', 'اختر المجلد', opts)] }), { eph: true }));
+    return i.reply(ui.msg(ui.box({ title: '1) اختر مجلد البوت', rows: [selectRow('hs:folder', 'اختر المجلد', opts)] }), { eph: true }));
   }
 
   if (kind === 'folder' && i.isStringSelectMenu()) {
@@ -210,13 +210,13 @@ async function handle(i) {
     if (!list.length) return i.update(note('ما لقيت ملفات js/py داخل هذا المجلد.', false));
     sessions.set(i.user.id, { folder: name });
     const opts = list.map((f, n) => ({ label: f.slice(-100), value: f, ...(n === 0 ? { description: 'مقترح' } : {}) }));
-    return i.update(ui.msg(ui.box({ title: '2) اختر الملف اللي يشغّله البوت', body: `المجلد: **${name}**`, rows: [selectRow('h:file', 'اختر الملف', opts)] })));
+    return i.update(ui.msg(ui.box({ title: '2) اختر الملف اللي يشغّله البوت', body: `المجلد: **${name}**`, rows: [selectRow('hs:file', 'اختر الملف', opts)] })));
   }
 
   if (kind === 'file' && i.isStringSelectMenu()) {
     const s = sessions.get(i.user.id); if (!s) return i.update(note('انتهت الجلسة، اضغط فعل البوت من جديد.', false));
     s.file = i.values[0];
-    const m = new ModalBuilder().setCustomId('h:token').setTitle('توكن البوت').addComponents(
+    const m = new ModalBuilder().setCustomId('hs:token').setTitle('توكن البوت').addComponents(
       new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('t').setLabel('Bot Token').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(50)),
     );
     return i.showModal(m);

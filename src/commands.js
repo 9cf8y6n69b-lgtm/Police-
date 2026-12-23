@@ -125,10 +125,13 @@ const backupCmd = new SlashCommandBuilder().setName('backup').setDescription('إ
 const restoreCmd = new SlashCommandBuilder().setName('restore').setDescription('استرجاع كل شي من ملف نسخة احتياطية').setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
   .addAttachmentOption(o => o.setName('file').setDescription('ملف النسخة (zip). لو تركته فاضي يستخدم آخر نسخة محفوظة محلياً'));
 
+const names = new Set();
 async function register(client) {
   const body = [setup, social, applyCmd, runCmd, statusCmd, hostCmd, tempban, stickyCmd, mapCmd, backupCmd, restoreCmd, ...extra.builders].map(c => c.toJSON());
-  if (process.env.GUILD_ID) await client.guilds.cache.get(process.env.GUILD_ID)?.commands.set(body);
-  else await client.application.commands.set(body);
+  body.forEach(c => names.add(c.name));
+  const all = [...body, ...require('./police').slashBody(names)];
+  if (process.env.GUILD_ID) { await client.application.commands.set([]); await client.guilds.cache.get(process.env.GUILD_ID)?.commands.set(all); }
+  else { for (const g of client.guilds.cache.values()) await g.commands.set([]); await client.application.commands.set(all); }
   console.log('[commands] registered');
 }
 
@@ -227,4 +230,4 @@ async function run(i) {
   }
 }
 
-module.exports = { register, run };
+module.exports = { names, register, run };

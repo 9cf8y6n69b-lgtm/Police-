@@ -21,9 +21,9 @@ const isStaff = (m, t, cat) => !!m && (m.permissions.has(P.ManageGuild) || roles
 /* ---------- الرسائل ---------- */
 function controls(claimed, closing) {
   return ui.row(
-    ui.btn('tk:claim', claimed ? 'تم الاستلام' : 'استلام', 'check').setDisabled(!!claimed || !!closing),
-    ui.btn('tk:tr', 'نسخة', 'doc'),
-    ui.btn('tk:close', 'إغلاق', 'lock').setDisabled(!!closing),
+    ui.btn('ttk:claim', claimed ? 'تم الاستلام' : 'استلام', 'check').setDisabled(!!claimed || !!closing),
+    ui.btn('ttk:tr', 'نسخة', 'doc'),
+    ui.btn('ttk:close', 'إغلاق', 'lock').setDisabled(!!closing),
   );
 }
 function intro(t, tk, cat) {
@@ -40,7 +40,7 @@ function panelMsg(t, { title, text, image }) {
   const rows = [];
   for (let k = 0; k < Math.min(t.cats.length, 25); k += 5) {
     rows.push(ui.row(...t.cats.slice(k, k + 5).map(c => {
-      const b = ui.btn(`tk:open:${c.id}`, cut(c.name, 80), 'ticket');
+      const b = ui.btn(`ttk:open:${c.id}`, cut(c.name, 80), 'ticket');
       if (c.emoji) { try { b.setEmoji(c.emoji); } catch { /* ايموجي غير صالح */ } }
       return b;
     })));
@@ -123,8 +123,8 @@ async function close(i) {
         title: `${E('star')} قيّم الإداري قبل الإغلاق`,
         body: `<@${tk.owner}> كيف كانت خدمة <@${tk.claimer}>؟ اختر من 1 إلى 5.\n-# ينغلق التكت تلقائياً بعد 3 دقائق لو ما تم التقييم.`,
         rows: [
-          ui.row(...[1, 2, 3, 4, 5].map(n => ui.btn(`tk:rate:${n}`, `${n}`, 'star'))),
-          ui.row(ui.btn('tk:rate:0', 'تخطي التقييم', 'cross')),
+          ui.row(...[1, 2, 3, 4, 5].map(n => ui.btn(`ttk:rate:${n}`, `${n}`, 'star'))),
+          ui.row(ui.btn('ttk:rate:0', 'تخطي التقييم', 'cross')),
         ],
         footer: BRAND,
       }), { pre: `<@${tk.owner}>` }),

@@ -19,7 +19,7 @@ const BACKUPS = path.join(ROOT, 'backups');
 const BOTS = path.join(ROOT, 'bots');
 const HOSTED = path.join(ROOT, 'hosted.json');
 const LAST = path.join(BACKUPS, '.last.json');
-const TARGET = process.env.BACKUP_USER_ID || '1345715711095472280';
+const TARGET = process.env.BACKUP_USER_ID || null; // اختياري
 const LIMIT = 24 * 1024 * 1024;
 fs.mkdirSync(BACKUPS, { recursive: true });
 
@@ -60,6 +60,8 @@ function sections() {
       else out[`${gid}:${k}`] = h(g[k]);
     }
   }
+  const pd = require(path.join(ROOT, 'police', 'src', 'db')).all();
+  out['police:أنظمة Police'] = h(Object.entries(pd).map(([k, v]) => [k, { ...v, xp: undefined }]));
   for (const [n, v] of Object.entries(hostedState())) out[`hosted:${n}`] = h(v);
   const byBot = {};
   for (const f of walkBots()) (byBot[f.rel.split('/')[0]] ||= []).push(f.rel + ':' + f.size);
@@ -84,6 +86,8 @@ function buildZip(reason, light) {
   const zip = new AdmZip();
   zip.addFile('manifest.json', Buffer.from(JSON.stringify({ type: 'teemleo-backup', version: 1, createdAt: new Date().toISOString(), reason, hasBots: !light }, null, 1)));
   zip.addFile('data.json', Buffer.from(JSON.stringify(db.all(), null, 1)));
+  const pf = require(path.join(ROOT, 'police', 'src', 'db'));
+  zip.addFile('police.json', Buffer.from(JSON.stringify(pf.all())));
   zip.addFile('economy.json', Buffer.from(JSON.stringify(eco.all())));
   zip.addFile('hosted.json', Buffer.from(fs.existsSync(HOSTED) ? fs.readFileSync(HOSTED) : '{}'));
   if (!light) for (const f of walkBots()) zip.addFile('bots/' + f.rel, fs.readFileSync(f.abs));
@@ -125,12 +129,16 @@ async function run(force, reasonText) {
     ].filter(Boolean).join('\n');
     const payload = { content: text, files: [new AttachmentBuilder(buf, { name })] };
     let sent = false; lastError = null;
-    try { const user = await client.users.fetch(TARGET); await user.send(payload); sent = true; }
-    catch (e) { lastError = `الخاص: ${e.message}`; }
-    if (!sent && process.env.BACKUP_CHANNEL_ID) {
-      try { const ch = await client.channels.fetch(process.env.BACKUP_CHANNEL_ID); await ch.send({ content: text, files: [new AttachmentBuilder(buf, { name })] }); sent = true; }
-      catch (e) { lastError += ` | الروم: ${e.message}`; }
+    // الروم أولاً، والخاص فقط لو حطيت BACKUP_USER_ID
+    if (process.env.BACKUP_CHANNEL_ID) {
+      try { const ch = await client.channels.fetch(process.env.BACKUP_CHANNEL_ID); await ch.send(payload); sent = true; }
+      catch (e) { lastError = `الروم: ${e.message}`; }
     }
+    if (!sent && TARGET) {
+      try { const user = await client.users.fetch(TARGET); await user.send(payload); sent = true; }
+      catch (e) { lastError = `${lastError || ''} الخاص: ${e.message}`; }
+    }
+    if (!sent) lastError ||= 'حط BACKUP_CHANNEL_ID في متغيرات الاستضافة';
     if (!sent) throw new Error(lastError);
     last = { hash, sections: sec };
     fs.writeFileSync(LAST, JSON.stringify(last));
@@ -164,7 +172,7 @@ async function backupNow(i) {
   if (!isOwner(i.user)) return deny(i);
   await i.deferReply({ flags: ui.EPH });
   const ok = await run(true, 'نسخة يدوية');
-  return i.editReply(ok ? `${E('check')} تم إرسال النسخة على الخاص.` : `${E('cross')} تعذر الإرسال: ${lastError || 'خطأ غير معروف'}\nتأكد إن الخاص مفتوح وإن البوت يشارك صاحب الحساب سيرفر، أو حط BACKUP_CHANNEL_ID في ملف leo.`);
+  return i.editReply(ok ? `${E('check')} تم إرسال النسخة.` : `${E('cross')} تعذر الإرسال: ${lastError || 'خطأ غير معروف'}\nتأكد من BACKUP_CHANNEL_ID وصلاحية البوت ترسل ملفات في الروم.`);
 }
 
 async function restore(i) {
@@ -203,6 +211,8 @@ async function restore(i) {
     for (const id of Object.keys(g.voice?.rooms || {})) if (!guild?.channels.cache.has(id)) delete g.voice.rooms[id];
   }
   db.save();
+  const pz = zip.getEntry('police.json');
+  if (pz) { const pdb = require(path.join(ROOT, 'police', 'src', 'db')); fs.writeFileSync(pdb.FILE, pz.getData()); pdb.reload(); }
 
   const hz = zip.getEntry('hosted.json');
   fs.writeFileSync(HOSTED, hz ? hz.getData() : '{}', { mode: 0o600 });
