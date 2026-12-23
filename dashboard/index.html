@@ -31,6 +31,8 @@ aside{position:fixed;inset-block:0;inset-inline-start:0;width:250px;padding:22px
 .logo b{display:block;font-size:17px;letter-spacing:.14em;background:var(--silver);-webkit-background-clip:text;background-clip:text;color:transparent}
 .logo small{color:var(--dim);font-size:11px;letter-spacing:.2em}
 nav{display:flex;flex-direction:column;gap:4px}
+aside{overflow-y:auto}
+nav h4{margin:14px 14px 4px;font-size:11px;color:var(--dim)}
 nav button{display:flex;align-items:center;gap:12px;width:100%;text-align:start;background:transparent;border:0;color:var(--mut);padding:11px 14px;border-radius:12px;font:inherit;cursor:pointer;transition:.18s}
 nav button:hover{background:var(--s1);color:var(--txt)}
 nav button.on{background:var(--silver);color:#14151a;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35)}
@@ -179,10 +181,20 @@ async function boot() {
   shell(); show(TAB);
 }
 
-const TABS = [['overview', 'نظرة عامة', 'home'], ['config', 'الضبط', 'sliders'], ['auto', 'الردود', 'chat'], ['social', 'السوشل', 'link'], ['bots', 'البوتات', 'bot'], ['status', 'الحالة', 'pulse'], ['jail', 'السجن', 'lock'], ['eco', 'النقاط', 'coin'], ['shop', 'المتجر', 'cart'], ['backup', 'النسخ', 'box'], ['settings', 'المحتوى', 'gear'], ['police', 'Police', 'sliders']];
+// القائمة الجانبية: [عنوان المجموعة, [[المفتاح, الاسم, الأيقونة]]] — اللي يبدأ بـ p: من أنظمة Police
+const MENU = [
+  ['الرئيسية', [['overview', 'نظرة عامة', 'home'], ['status', 'الحالة', 'pulse']]],
+  ['الترحيب والرتب', [['p:welcome', 'الترحيب', 'home'], ['p:leo', 'رتب الرياكشن والأزرار', 'link'], ['p:custom', 'الرتب المخصصة', 'gear']]],
+  ['الحماية والإدارة', [['p:protect', 'الحماية', 'lock'], ['jail', 'السجن', 'lock'], ['p:jail', 'البلاك ليست', 'lock'], ['p:mod', 'إدارة الأعضاء', 'sliders'], ['p:logs', 'اللوقات', 'box']]],
+  ['الردود والرسائل', [['auto', 'الردود', 'chat'], ['p:replies', 'ردود Police', 'chat'], ['p:auto', 'الخط والرياكشن', 'chat'], ['p:send', 'الإرسال والتجهيز', 'chat']]],
+  ['النقاط والمتجر', [['eco', 'النقاط', 'coin'], ['shop', 'المتجر', 'cart']]],
+  ['السوشل والبوتات', [['social', 'السوشل', 'link'], ['bots', 'البوتات', 'bot']]],
+  ['الإعدادات', [['config', 'الضبط', 'sliders'], ['settings', 'المحتوى', 'gear'], ['p:general', 'إعدادات Police', 'gear'], ['p:cmds', 'الأوامر والصلاحيات', 'sliders'], ['p:exec', 'تنفيذ الأوامر', 'pulse'], ['backup', 'النسخ', 'box']]],
+];
+const TABS = MENU.flatMap(g => g[1]);
 function shell() {
   $('#app').innerHTML = `<div class="ov" id="ov"></div><aside><div class="logo"><div class="mark">L</div><div><b>TEEM LEO</b><small>DASHBOARD</small></div></div>
-    <nav>${TABS.map(([k, n, i]) => `<button data-t="${k}">${ic(i)}<span>${n}</span></button>`).join('')}</nav>
+    <nav>${MENU.map(([g, l]) => `<h4>${g}</h4>` + l.map(([k, n, i]) => `<button data-t="${k}">${ic(i)}<span>${n}</span></button>`).join('')).join('')}</nav>
     <div class="foot"><button class="b sm" id="out" style="width:100%;justify-content:center">تسجيل خروج</button></div></aside>
     <main><div class="top"><div class="acts" style="align-items:center;gap:12px;flex-wrap:nowrap"><button class="b burger" id="burger" aria-label="القائمة">${ic('menu')}</button><div><h1 id="ttl"></h1><div class="sub" id="sub"></div></div></div>
     <div class="acts"><select id="gsel" style="width:auto;min-width:170px">${GUILDS.map(g => `<option value="${g.id}" ${g.id === G ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></div></div>
@@ -199,9 +211,10 @@ function show(t) {
   document.querySelectorAll('aside nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('#ttl').textContent = cur[1]; $('#sub').textContent = GUILDS.find(g => g.id === G)?.name || '';
   $('#main').innerHTML = '<div class="skel"></div><div class="skel"></div>';
-  views[t]().catch(e => { if (e.unauth) return login(); $('#main').innerHTML = `<div class="card">⚠ ${esc(e.message)}</div>`; });
+  (t.startsWith('p:') ? policeView(t.slice(2)) : views[t]()).catch(e => { if (e.unauth) return login(); $('#main').innerHTML = `<div class="card">⚠ ${esc(e.message)}</div>`; });
 }
 const put = h => { $('#main').innerHTML = h; };
+const policeView = async k => put(`<iframe src="/police/?embed=${k}&g=${encodeURIComponent(G)}" title="Police" style="width:100%;height:82vh;border:0"></iframe>`);
 const empty = t => `<div class="empty">${t}</div>`;
 
 const views = {
@@ -402,10 +415,6 @@ const views = {
     $('#sl_go').onclick = () => save('shoplog', { channel: $('#sl_c').value });
   },
 
-  async police() {
-    put(`<iframe src="/police/" title="Police" style="width:100%;height:82vh;border:0;border-radius:16px"></iframe>`);
-  },
-
   async auto() {
     const r = await api('autoreply?guild=' + G), I = INFO || {}, rules = r.rules;
     const nm = (list, id) => (list || []).find(x => x.id === id)?.name || id;
@@ -534,6 +543,8 @@ input:focus,select:focus,textarea:focus{border-color:#777;box-shadow:0 0 0 3px #
 .login{position:relative;max-width:380px;margin:14vh auto 0;padding:30px;text-align:center}.login h2{margin:0 0 6px;font-size:26px;background:var(--g);-webkit-background-clip:text;background-clip:text;color:transparent}.login p{color:var(--m);margin:0 0 18px}
 .empty{color:var(--m);text-align:center;padding:26px}hr{border:0;border-top:1px solid var(--b);margin:16px 0}
 @media(max-width:640px){.hero h2{font-size:20px}.top select{max-width:110px}.out{display:none}}
+.embed body{background:transparent}
+.embed main{margin:0;padding:4px;max-width:none}
 </style></head><body>
 <div id="app"></div><div id="toast"></div>
 <script>
@@ -542,6 +553,8 @@ const H=(t,a={},...c)=>{const e=document.createElement(t);for(const k in a){cons
 const ICONS={home:'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',send:'M22 2L11 13M22 2l-7 20-4-9-9-4z',users:'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',cmd:'M4 17l6-6-6-6M12 19h8',key:'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3',shield:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',lock:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',hand:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M19 8v6M22 11h-6',msg:'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',zap:'M13 2L3 14h9l-1 8 10-12h-9z',ticket:'M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z',star:'M12 2l3 7 7 .6-5.3 4.7L18.2 22 12 18.3 5.8 22l1.5-7.7L2 9.6 9 9z',bot:'M12 8V4M8 4h8M4 8h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM9 14h.01M15 14h.01',gear:'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',play:'M5 3l14 9-14 9z'};
 const ico=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('d',ICONS[n]||ICONS.gear);s.append(p);return s};
 let token=localStorage.t||'',G=null,D=null,OV=null,page=localStorage.p||'home',menuOn=false;
+const Q=new URLSearchParams(location.search),EMBED=Q.get('embed');
+if(EMBED){page=EMBED;G=Q.get('g');document.documentElement.classList.add('embed')}
 const api=(m,u,b)=>fetch(u,{method:m,headers:{'content-type':'application/json','x-token':token},body:b&&JSON.stringify(b)}).then(r=>{if(r.status===401){token='';localStorage.t='';draw();throw 0}return r.json()});
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1500)};
 const get=(o,p)=>p.split('.').reduce((a,k)=>a?.[k],o);
@@ -757,6 +770,7 @@ async function draw(){const A=$('#app');A.innerHTML='';
  const veil=H('div',{class:'veil'+(menuOn?' on':''),onclick:close});
  const menu=H('div',{class:'menu'+(menuOn?' on':'')},GROUPS.map(([g,ks])=>[H('h4',{},g),ks.map(k=>H('button',{class:k===page?'on':'',onclick:()=>go(k)},ico(P[k][1]),P[k][0]))]));
  const sel=H('select',{onchange:e=>{G=e.target.value;localStorage.g=G;draw()}},gs.map(g=>H('option',{value:g.id,selected:g.id===G},g.name)));
+ if(EMBED){A.append(H('main',{},P[page][2]()));return}
  A.append(H('div',{class:'top'},burger,H('div',{class:'brand'},H('b',{},'Teem Leo'),H('small',{},P[page][0])),sel,H('button',{class:'out',onclick:()=>{token='';localStorage.t='';draw()}},'خروج')),veil,menu,H('main',{},P[page][2]()));}
 if(location.hash.startsWith('#login='))token='';
 addEventListener('hashchange',()=>{if(location.hash.startsWith('#login=')){token='';draw()}});
