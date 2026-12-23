@@ -1,0 +1,151 @@
+{
+ "g1": {
+  "voice": {
+   "rooms": {},
+   "bans": {}
+  },
+  "logs": {
+   "threads": {}
+  },
+  "social": [],
+  "apply": {
+   "forms": {}
+  },
+  "settings": {},
+  "reports": {},
+  "sticky": {},
+  "map": {
+   "entries": {},
+   "msgs": []
+  },
+  "tickets": {
+   "seq": 1,
+   "cats": [
+    {
+     "id": "cat1",
+     "name": "دعم",
+     "roles": [
+      "r_staff"
+     ],
+     "desc": "",
+     "emoji": ""
+    }
+   ],
+   "staffRoles": [],
+   "open": {},
+   "stats": {
+    "u_staff": {
+     "claimed": 1,
+     "sum": 4,
+     "count": 1,
+     "closed": 1
+    }
+   },
+   "ratingOn": true,
+   "log": "logch"
+  },
+  "promo": {
+   "ladder": [],
+   "replace": true
+  },
+  "welcome": {
+   "channel": "c1",
+   "autoroles": [
+    "r1"
+   ],
+   "restore": true,
+   "dm": "اهلا {user}",
+   "pos": {
+    "x": 196,
+    "y": 306,
+    "size": 292
+   },
+   "text": ""
+  },
+  "leftRoles": {},
+  "ranks": {
+   "ladder": [
+    {
+     "name": "Trial",
+     "points": 0,
+     "tickets": 0,
+     "days": 0,
+     "roleId": null
+    },
+    {
+     "name": "Trainee",
+     "points": 60,
+     "tickets": 2,
+     "days": 5,
+     "roleId": null
+    },
+    {
+     "name": "Trusted",
+     "points": 100,
+     "tickets": 3,
+     "days": 7,
+     "roleId": null
+    },
+    {
+     "name": "Newbie",
+     "points": 140,
+     "tickets": 4,
+     "days": 7,
+     "roleId": null
+    },
+    {
+     "name": "Normal",
+     "points": 170,
+     "tickets": 4,
+     "days": 10,
+     "roleId": null
+    },
+    {
+     "name": "Noble",
+     "points": 200,
+     "tickets": 5,
+     "days": 10,
+     "roleId": null
+    },
+    {
+     "name": "Skilled",
+     "points": 250,
+     "tickets": 6,
+     "days": 14,
+     "roleId": null
+    },
+    {
+     "name": "Senior",
+     "points": 750,
+     "tickets": 18,
+     "days": 30,
+     "roleId": null
+    },
+    {
+     "name": "Supreme",
+     "points": 1100,
+     "tickets": 25,
+     "days": 45,
+     "roleId": null
+    },
+    {
+     "name": "Ace",
+     "points": 1500,
+     "tickets": 35,
+     "days": 60,
+     "roleId": null
+    },
+    {
+     "name": "Alpha",
+     "points": 2200,
+     "tickets": 50,
+     "days": 90,
+     "roleId": null
+    }
+   ],
+   "users": {},
+   "pending": {},
+   "warnDelay": 7
+  }
+ }
+}
