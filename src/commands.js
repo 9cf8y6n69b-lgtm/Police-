@@ -291,7 +291,7 @@ const lineCmd = new S().setName('خط').setDescription('الخط التلقائ�
 const reactCmd = new S().setName('رياكشن').setDescription('الرياكشن التلقائي').setDefaultMemberPermissions(P.ManageChannels).setDMPermission(false)
   .addSubcommand(c => c.setName('تشغيل').setDescription('رياكشن تلقائي في روم').addChannelOption(room)
     .addStringOption(o => o.setName('الايموجيات').setDescription('افصل بينها بمسافة').setRequired(true))
-    .addStringOption(o => o.setName('النوع').setDescription('متى يتفاعل').addChoices({ name: 'الكل', value: 'all' }, { name: 'رسائل نصية', value: 'text' }, { name: 'صور', value: 'image' })))
+    .addStringOption(o => o.setName('النوع').setDescription('متى يتفاعل').addChoices({ name: 'الكل', value: 'all' }, { name: 'رسائل نصية', value: 'text' }, { name: 'صور وفيديو', value: 'image' })))
   .addSubcommand(c => c.setName('إيقاف').setDescription('إيقاف الرياكشن في روم').addChannelOption(room));
 
 async function autoCommand(i) {

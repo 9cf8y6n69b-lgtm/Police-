@@ -1494,7 +1494,7 @@ const commands = [
 function init(client) {
   client.on('messageCreate', async msg => {
     if (!msg.guild || msg.author.id === client.user.id) return;
-    const g = db.guild(msg.guildId), hasImg = msg.attachments.some(isImg);
+    const g = db.guild(msg.guildId), hasImg = msg.attachments.some(a => isImg(a) || a.contentType?.startsWith('video/') || /\.(mp4|mov|webm|mkv)$/i.test(a.name || ''));
     // خط تلقائي (صورة عادية بدون ايمبيد)
     if (g.autoline.channels.includes(msg.channelId) && !(g.rooms.feel.includes(msg.channelId))) msg.channel.send({ files: [lineFile(g)] }).catch(() => {});
     // رياكشن تلقائي

@@ -860,7 +860,7 @@ const META = {
     o => [o.action, ...[o.trigger, o.response].filter(Boolean).join(' | ').split(/\s+/)]],
   autoline: ['channels', 'تفعيل الخط التلقائي في روم (مرة تفعل ومرة تعطل)', [Ch('channel', 'الروم', true)]],
   setline: ['channels', 'تغيير صورة الخط (رابط أو default)', [S('url', 'الرابط أو default')]],
-  autoreact: ['channels', 'رياكشن تلقائي في روم', [Ch('channel', 'الروم', true), S('type', 'متى يتفاعل', true, { ch: [['text', 'رسائل نصية'], ['image', 'صور'], ['all', 'الكل'], ['off', 'إيقاف']] }), S('emojis', 'الايموجيات', false)],
+  autoreact: ['channels', 'رياكشن تلقائي في روم', [Ch('channel', 'الروم', true), S('type', 'متى يتفاعل', true, { ch: [['text', 'رسائل نصية'], ['image', 'صور وفيديو'], ['all', 'الكل'], ['off', 'إيقاف']] }), S('emojis', 'الايموجيات', false)],
     o => o.type === 'off' ? [mt.channel(o.channel), 'off'] : [mt.channel(o.channel), o.type, ...(o.emojis || '').split(/\s+/).filter(Boolean)]],
   colors: ['auto', 'إرسال لوحة اختيار الألوان (الرتب 1-15)', []],
   setcustomroom: ['auto', 'روم الرتب المخصصة (العضو يكتب "رولي")', [Ch('channel', 'الروم')], o => [o.channel ? mt.channel(o.channel) : 'off']],
