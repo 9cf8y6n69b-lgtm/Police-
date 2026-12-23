@@ -282,7 +282,42 @@ const arOpts = s => s
   .addChannelOption(o => o.setName('channel3').setDescription('روم ثالث').addChannelTypes(...TXT))
   .addIntegerOption(o => o.setName('cooldown').setDescription('ثواني انتظار بين الردود لنفس العضو (الافتراضي 30)').setMinValue(0).setMaxValue(3600));
 
-const builders = [
+/* ---------- سلاش الخط والرياكشن التلقائي (نفس إعدادات !autoline و !autoreact) ---------- */
+const room = o => o.setName('الروم').setDescription('الروم').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true);
+const lineCmd = new S().setName('خط').setDescription('الخط التلقائي').setDefaultMemberPermissions(P.ManageChannels).setDMPermission(false)
+  .addSubcommand(c => c.setName('تشغيل').setDescription('تشغيل الخط التلقائي في روم').addChannelOption(room))
+  .addSubcommand(c => c.setName('إيقاف').setDescription('إيقاف الخط التلقائي في روم').addChannelOption(room))
+  .addSubcommand(c => c.setName('صورة').setDescription('تغيير صورة الخط').addStringOption(o => o.setName('الرابط').setDescription('رابط الصورة، أو اتركه فاضي للخط العادي')));
+const reactCmd = new S().setName('رياكشن').setDescription('الرياكشن التلقائي').setDefaultMemberPermissions(P.ManageChannels).setDMPermission(false)
+  .addSubcommand(c => c.setName('تشغيل').setDescription('رياكشن تلقائي في روم').addChannelOption(room)
+    .addStringOption(o => o.setName('الايموجيات').setDescription('افصل بينها بمسافة').setRequired(true))
+    .addStringOption(o => o.setName('النوع').setDescription('متى يتفاعل').addChoices({ name: 'الكل', value: 'all' }, { name: 'رسائل نصية', value: 'text' }, { name: 'صور', value: 'image' })))
+  .addSubcommand(c => c.setName('إيقاف').setDescription('إيقاف الرياكشن في روم').addChannelOption(room));
+
+async function autoCommand(i) {
+  const pdb = require('./core')('pdb'), g = pdb.guild(i.guildId), sub = i.options.getSubcommand();
+  const done = content => i.reply({ content, flags: ui.EPH });
+  if (i.commandName === 'خط') {
+    if (sub === 'صورة') {
+      const url = i.options.getString('الرابط');
+      if (url && !/^https?:\/\//.test(url)) return done('الرابط لازم يبدأ بـ http');
+      g.autoline.preset = url ? 'custom' : 'divider'; g.autoline.image = url || ''; pdb.save();
+      return done('تم تغيير صورة الخط.');
+    }
+    const c = i.options.getChannel('الروم');
+    g.autoline.channels = g.autoline.channels.filter(x => x !== c.id);
+    if (sub === 'تشغيل') g.autoline.channels.push(c.id);
+    pdb.save();
+    return done(`الخط التلقائي ${sub === 'تشغيل' ? 'شغال' : 'متوقف'} في <#${c.id}>`);
+  }
+  const c = i.options.getChannel('الروم');
+  if (sub === 'إيقاف') { delete g.autoreact[c.id]; pdb.save(); return done(`وقفت الرياكشن في <#${c.id}>`); }
+  const emojis = i.options.getString('الايموجيات').trim().split(/\s+/).slice(0, 20);
+  g.autoreact[c.id] = { type: i.options.getString('النوع') || 'all', emojis }; pdb.save();
+  return done(`الرياكشن شغال في <#${c.id}> : ${emojis.join(' ')}`);
+}
+
+const builders = [lineCmd, reactCmd, 
   new S().setName('jail').setDescription('نظام السجن').setDefaultMemberPermissions(P.ModerateMembers)
     .addSubcommand(s => s.setName('setup').setDescription('تجهيز السجن (رتبة + روم صوتي + روم تعليمات + إخفاء الرومات)'))
     .addSubcommand(s => s.setName('add').setDescription('سجن عضو').addUserOption(usr).addStringOption(dur()).addStringOption(rsn))
@@ -457,6 +492,7 @@ const MOD = new Set(['ban', 'unban', 'kick', 'timeout', 'untimeout', 'warn', 'wa
 
 async function run(i) {
   const n = i.commandName;
+  if (n === 'خط' || n === 'رياكشن') { await autoCommand(i); return true; }
   if (n === 'jail') { await jail.command(i); return true; }
   if (n === 'eco') {
     if (i.options.getSubcommand() === 'top') {
