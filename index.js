@@ -33,13 +33,19 @@ const tickets = require('./src/tickets');
 const promo = require('./src/promo');
 const ranks = require('./src/ranks');
 const dashboard = require('./src/dashboard');
+const police = require('./src/police');
 
 const PORT = parseInt(process.env.PORT) || 3000;
 let dashStarted = false;
 const BASE = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages];
 
 function makeClient(withContent) {
-  const client = new Client({ intents: withContent ? [...BASE, GatewayIntentBits.MessageContent] : BASE, partials: [Partials.Message, Partials.Channel] });
+  const I = GatewayIntentBits;
+  const client = new Client({
+    intents: withContent ? [...BASE, I.MessageContent, I.GuildMembers, I.GuildModeration, I.GuildInvites, I.GuildMessageReactions] : BASE,
+    partials: [Partials.Message, Partials.Channel, Partials.GuildMember, Partials.Reaction, Partials.User],
+  });
+  if (withContent) police.attach(client);
 
   voice.start(client); social.start(client); eco.start(client); top.start(client); shop.start(client); jail.start(client); tickets.start(client); promo.start(client); ranks.start(client);
 
@@ -78,6 +84,7 @@ function makeClient(withContent) {
 
   client.on(Events.InteractionCreate, async i => {
     try {
+      if (await police.handle(i, commands.names)) return;
       if (i.isAutocomplete()) return await host.autocomplete(i);
       if (i.isChatInputCommand()) return await commands.run(i);
       const id = i.customId || '';
@@ -86,13 +93,13 @@ function makeClient(withContent) {
       if (id.startsWith('r:')) return await reports.handle(i);
       if (id.startsWith('k:')) return await sticky.handle(i);
       if (id.startsWith('m:')) return await servermap.handle(i);
-      if (id.startsWith('h:')) return await host.handle(i);
+      if (id.startsWith('hs:')) return await host.handle(i);
       if (id.startsWith('e:')) return await eco.handle(i);
       if (id.startsWith('t:')) return await top.handle(i, client);
       if (id.startsWith('sh:')) return await shop.handle(i);
       if (id.startsWith('ar:')) return await autoreply.handle(i);
       if (id.startsWith('hp:')) return await help.handle(i);
-      if (id.startsWith('tk:')) return await tickets.handle(i);
+      if (id.startsWith('ttk:')) return await tickets.handle(i);
       if (id.startsWith('rk:')) return await ranks.handle(i);
       if (id.startsWith('s:')) return await status.handle(i, client);
     } catch (e) {
