@@ -147,5 +147,187 @@
    "pending": {},
    "warnDelay": 7
   }
+ },
+ "1399029433096081550": {
+  "voice": {
+   "rooms": {},
+   "bans": {},
+   "creator": "1585411058942615653",
+   "category": "1585411047123189810"
+  },
+  "logs": {
+   "threads": {},
+   "join": "1585466208122052789",
+   "leave": "1585466277680386068",
+   "move": "1585466314812690492",
+   "mute": "1585466350099369984",
+   "deafen": "1585466409335656500",
+   "room": "1585465249543225485",
+   "trust": "1585465201065726033",
+   "punish_warn": "1585464421545807973",
+   "punish_timeout": "1585464085149913239",
+   "punish_ban": "1585463783051239605",
+   "punish_kick": "1585463985522876607",
+   "punish_jail": "1585473191571357727",
+   "jail": "1585473273250979881",
+   "violation": "1585473319241523462",
+   "msgdelete": "1585465876730347541",
+   "msgedit": "1585466006556639274",
+   "msgimage": "1585465927011541044"
+  },
+  "social": [],
+  "apply": {
+   "forms": {}
+  },
+  "settings": {
+   "prefix": "#",
+   "prefixMode": "prefix",
+   "reportChannel": "1585473695110139954",
+   "reportRole": "1585410971164479579"
+  },
+  "reports": {},
+  "sticky": {},
+  "map": {
+   "entries": {},
+   "msgs": []
+  },
+  "tickets": {
+   "seq": 0,
+   "cats": [],
+   "staffRoles": [],
+   "open": {},
+   "stats": {},
+   "ratingOn": true
+  },
+  "promo": {
+   "ladder": [],
+   "replace": true,
+   "log": "1585411176018477177"
+  },
+  "jail": {
+   "prisoners": {},
+   "offenses": {},
+   "immune": [],
+   "keep": [],
+   "durations": [
+    "30m",
+    "2h",
+    "6h",
+    "1d"
+   ],
+   "quran": "https://server8.mp3quran.net/afs/",
+   "history": {},
+   "roleId": "1585463174381969519",
+   "categoryId": "1585463177309847643",
+   "voiceId": "1585463178626597017",
+   "textId": "1585463179738357771"
+  },
+  "ranks": {
+   "ladder": [
+    {
+     "name": "Trial",
+     "points": 0,
+     "tickets": 0,
+     "days": 0,
+     "roleId": null
+    },
+    {
+     "name": "Trainee",
+     "points": 60,
+     "tickets": 2,
+     "days": 5,
+     "roleId": null
+    },
+    {
+     "name": "Trusted",
+     "points": 100,
+     "tickets": 3,
+     "days": 7,
+     "roleId": null
+    },
+    {
+     "name": "Newbie",
+     "points": 140,
+     "tickets": 4,
+     "days": 7,
+     "roleId": null
+    },
+    {
+     "name": "Normal",
+     "points": 170,
+     "tickets": 4,
+     "days": 10,
+     "roleId": null
+    },
+    {
+     "name": "Noble",
+     "points": 200,
+     "tickets": 5,
+     "days": 10,
+     "roleId": null
+    },
+    {
+     "name": "Skilled",
+     "points": 250,
+     "tickets": 6,
+     "days": 14,
+     "roleId": null
+    },
+    {
+     "name": "Senior",
+     "points": 750,
+     "tickets": 18,
+     "days": 30,
+     "roleId": null
+    },
+    {
+     "name": "Supreme",
+     "points": 1100,
+     "tickets": 25,
+     "days": 45,
+     "roleId": null
+    },
+    {
+     "name": "Ace",
+     "points": 1500,
+     "tickets": 35,
+     "days": 60,
+     "roleId": null
+    },
+    {
+     "name": "Alpha",
+     "points": 2200,
+     "tickets": 50,
+     "days": 90,
+     "roleId": null
+    }
+   ],
+   "users": {},
+   "pending": {},
+   "warnDelay": 7
+  },
+  "rolecmd": {
+   "cmds": {},
+   "seq": 0
+  },
+  "autoreply": {
+   "rules": {},
+   "seq": 0
+  },
+  "mod": {
+   "cases": 0,
+   "warns": {},
+   "warnRoles": [
+    "1577032782222196776",
+    "1577032783564378246",
+    "1577032785246294056"
+   ]
+  },
+  "archive": {
+   "mode": "message",
+   "roles": [],
+   "done": {},
+   "channel": "1585411167944310957"
+  }
  }
 }
