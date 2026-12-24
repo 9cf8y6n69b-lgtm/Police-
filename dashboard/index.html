@@ -185,7 +185,7 @@ async function boot() {
 const MENU = [
   ['الرئيسية', [['overview', 'نظرة عامة', 'home'], ['status', 'الحالة', 'pulse']]],
   ['الترحيب والرتب', [['p:welcome', 'الترحيب', 'home'], ['p:leo', 'رتب الرياكشن والأزرار', 'link'], ['p:custom', 'الرتب المخصصة', 'gear']]],
-  ['الحماية والإدارة', [['p:protect', 'الحماية', 'lock'], ['jail', 'السجن', 'lock'], ['p:jail', 'البلاك ليست', 'lock'], ['p:mod', 'إدارة الأعضاء', 'sliders'], ['p:logs', 'اللوقات', 'box']]],
+  ['الحماية والإدارة', [['p:protect', 'الحماية', 'lock'], ['jail', 'السجن', 'lock'], ['p:jail', 'البلاك ليست', 'lock'], ['p:mod', 'إدارة الأعضاء', 'sliders'], ['p:logs', 'اللوقات', 'box'], ['p:tickets', 'تكت Police', 'box']]],
   ['الردود والرسائل', [['auto', 'الردود', 'chat'], ['p:replies', 'ردود Police', 'chat'], ['p:auto', 'الخط والرياكشن', 'chat'], ['p:send', 'الإرسال والتجهيز', 'chat']]],
   ['النقاط والمتجر', [['eco', 'النقاط', 'coin'], ['shop', 'المتجر', 'cart']]],
   ['السوشل والبوتات', [['social', 'السوشل', 'link'], ['bots', 'البوتات', 'bot']]],
@@ -694,7 +694,7 @@ P.auto=['الخط والرياكشن','zap',()=>{const box=H('div'),O=()=>D.conf
  const render=()=>{box.innerHTML='';const e=Object.entries(O());if(!e.length)box.append(H('div',{class:'empty'},'ما فيه رياكشن تلقائي'));
   e.forEach(([ch,v])=>box.append(card(null,H('div',{class:'grid'},
    field('الروم',pickCore(TXT(),ch,nv=>{if(!nv)return;const o=O();delete o[ch];o[nv]=v;save();render()},'اختر روم')),
-   field('متى يتفاعل',H('select',{onchange:x=>{v.type=x.target.value;save()}},[['text','الرسائل النصية'],['image','الصور'],['all','الكل']].map(([a,t])=>H('option',{value:a,selected:v.type===a},t)))),
+   field('متى يتفاعل',H('select',{onchange:x=>{v.type=x.target.value;save()}},[['text','الرسائل النصية'],['image','الصور والفيديو'],['all','الكل']].map(([a,t])=>H('option',{value:a,selected:v.type===a},t)))),
    field('الايموجيات',H('input',{type:'text',value:v.emojis.join(' '),onchange:x=>{v.emojis=x.target.value.split(/\s+/).filter(Boolean);save()}}))),
    H('div',{style:'margin-top:10px'},H('button',{class:'btn r',onclick:()=>{delete O()[ch];save();render()}},'حذف')))))};
  render();const prev=H('div',{class:'prev'},H('img',{src:'/assets/divider.png'}));const setPrev=()=>{const p=D.config.autoline.preset;prev.querySelector('img').src=p==='wavy'?'/assets/wavy-divider.png':p==='custom'&&D.config.autoline.image?D.config.autoline.image:'/assets/divider.png'};setPrev();
