@@ -1330,7 +1330,7 @@ function mount(client, dashOpts) {
   Object.values({ a: require('./commands')('moderation') }).forEach(l => l.forEach(reg));
   Object.values({ a: require('./commands')('settings') }).forEach(l => l.forEach(reg));
   client.polMount = dashOpts;
-  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), help: require('./commands')('phelp'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), welcome: require('./community')('welcome'), xp: require('./economy')('xp') };
+  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), help: require('./commands')('phelp'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), tickets: require('./community')('ptickets'), welcome: require('./community')('welcome'), xp: require('./economy')('xp') };
   for (const [name, m] of Object.entries(mods)) {
     if (name !== 'dashboard') (m.commands || []).forEach(reg);   // أمر !dashboard القديم ما نحتاجه
     try { m.init?.(client); } catch (e) { console.error('[police]', name, e.message); }
