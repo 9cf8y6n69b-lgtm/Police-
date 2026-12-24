@@ -150,7 +150,15 @@
  },
  "1399029433096081550": {
   "voice": {
-   "rooms": {},
+   "rooms": {
+    "1585613702852518009": {
+     "owner": "1345715711095472280",
+     "trusted": [],
+     "blocked": [],
+     "autoClear": false,
+     "createdAt": 1798110166260
+    }
+   },
    "bans": {},
    "creator": "1585411058942615653",
    "category": "1585411047123189810"
@@ -175,7 +183,26 @@
    "msgedit": "1585466006556639274",
    "msgimage": "1585465927011541044"
   },
-  "social": [],
+  "social": [
+   {
+    "id": "n4runs",
+    "platform": "tiktok",
+    "username": "famlly.dc",
+    "channelId": "1585411084603363550",
+    "mode": "posts",
+    "mention": {
+     "type": "here"
+    },
+    "message": "مقطع جدييد يحرق الشدييد لايك وشير لاهنت",
+    "state": {
+     "seen": [],
+     "liveId": null,
+     "init": true
+    },
+    "lastCheck": 1798108481992,
+    "err": "The operation was aborted due to timeout"
+   }
+  ],
   "apply": {
    "forms": {}
   },
@@ -183,7 +210,12 @@
    "prefix": "#",
    "prefixMode": "prefix",
    "reportChannel": "1585473695110139954",
-   "reportRole": "1585410971164479579"
+   "reportRole": "1585410971164479579",
+   "musicBots": [
+    "1584897799885951040",
+    "911040188325691413"
+   ],
+   "musicBot": "1584897799885951040"
   },
   "reports": {},
   "sticky": {},
@@ -304,15 +336,26 @@
    ],
    "users": {},
    "pending": {},
-   "warnDelay": 7
+   "warnDelay": 7,
+   "inactivity": true
   },
   "rolecmd": {
    "cmds": {},
    "seq": 0
   },
   "autoreply": {
-   "rules": {},
-   "seq": 0
+   "rules": {
+    "1": {
+     "id": "1",
+     "trigger": "فيديو",
+     "reply": "https://vt.tiktok.com/ZSGKtAWMc/",
+     "match": "contains",
+     "channels": [],
+     "roleId": null,
+     "cooldown": 30
+    }
+   },
+   "seq": 1
   },
   "mod": {
    "cases": 0,
