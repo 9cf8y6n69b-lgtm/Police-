@@ -603,7 +603,7 @@ function onMessage(client, m) {
   const rec = stateOf(m.guildId, m.member); if (!rec) return;
   const text = (m.content || '').trim(), pre = db.guild(m.guildId).settings.prefix || '-';
   if (!text && !m.attachments.size) return;
-  if (/^[\/!.\-$?+*;,]/.test(text) || (pre && text.startsWith(pre))) return;                 // أوامر البوتات ما تنحسب
+  if (/^[\/!.\-$?+*;,#]/.test(text) || (pre && text.startsWith(pre))) return;                 // أوامر البوتات ما تنحسب
   if (text && text.length < 3 && !m.attachments.size) return;
   const key = m.guildId + m.author.id, st = recent.get(key) || { t: 0, last: [] }, now = Date.now();
   if (now - st.t < 5000) return;                                                              // سبام
@@ -822,7 +822,25 @@ async function command(i) {
   }
 }
 
-module.exports = { handle, command, onMessage, voice, ticketDoneAsync, cardPayload, start, tick, NAMES };
+// يدور على الرتب بأسمائها ويربطها بالسلم
+function linkRoles(guild) {
+  const r = R(guild.id), clean = s => s.normalize('NFKC').toLowerCase();
+  const roles = [...guild.roles.cache.values()].filter(x => !x.managed && x.id !== guild.id);
+  const find = name => {
+    const n = name.toLowerCase();
+    let hit = roles.filter(x => clean(x.name).replace(/[^\p{L}]/gu, '') === n);
+    if (!hit.length && n !== 'admin') hit = roles.filter(x => clean(x.name).split(/[^\p{L}]+/u).includes(n));
+    return hit.length === 1 ? hit[0] : null;   // لو فيه أكثر من رتبة بنفس الاسم ما نخمّن
+  };
+  const found = {}, missing = [];
+  for (const name of [...NAMES, 'Admin']) { const x = find(name); if (x) found[name] = x; else missing.push(name); }
+  for (const step of r.ladder) if (found[step.name]) step.roleId = found[step.name].id;
+  if (found.Admin) r.adminRole = found.Admin.id;
+  db.save();
+  return { found, missing };
+}
+
+module.exports = { handle, command, onMessage, voice, ticketDoneAsync, cardPayload, start, tick, NAMES, linkRoles };
 };
 
 /* ================= promo ================= */

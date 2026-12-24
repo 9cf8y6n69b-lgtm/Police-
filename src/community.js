@@ -8,6 +8,21 @@ function $load(n) {
 module.exports = $load;
 
 /* ================= voice ================= */
+// تكت واحد لكل عضو (يشمل نظامي التكت)
+const openingTicket = new Set();
+async function oneTicket(i, run) {
+  const key = i.guildId + i.user.id;
+  const say = content => i.reply({ content, flags: 64 });
+  if (openingTicket.has(key)) return say('تكتك قاعد يفتح، انتظر شوي.');
+  for (const store of ['db', 'pdb']) {
+    const open = require('./core')(store).guild(i.guildId).tickets?.open || {};
+    const ex = Object.keys(open).find(id => open[id].owner === i.user.id && i.guild.channels.cache.has(id));
+    if (ex) return say(`عندك تكت مفتوح: <#${ex}>`);
+  }
+  openingTicket.add(key);
+  try { return await run(); } finally { openingTicket.delete(key); }
+}
+
 $f.voice = module => {
 const {
   ActionRowBuilder, StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, MessageFlags,
@@ -907,7 +922,8 @@ async function transcript(channel) {
 }
 
 /* ---------- فتح ---------- */
-async function open(i, catId) {
+const open = (i, catId) => oneTicket(i, () => openNow(i, catId));
+async function openNow(i, catId) {
   const t = T(i.guildId), cat = t.cats.find(c => c.id === catId);
   if (!cat) return i.reply(note('هذا القسم ما عاد موجود.', false));
   const ex = Object.entries(t.open).find(([id, x]) => x.owner === i.user.id && i.guild.channels.cache.has(id));
@@ -2148,7 +2164,8 @@ async function transcript(channel) {
   return new AttachmentBuilder(Buffer.from(html), { name: `${channel.name}.html` });
 }
 
-async function openTicket(i, catId) {
+const openTicket = (i, catId) => oneTicket(i, () => openTicketNow(i, catId));
+async function openTicketNow(i, catId) {
   const g = db.guild(i.guildId), T = g.tickets, cat = T.cats.find(c => c.id === catId);
   if (!cat) return i.reply(eph('هذا القسم ما عاد موجود.'));
   if (!T.requests || !i.guild.channels.cache.get(T.requests)) return i.reply(eph('روم طلبات التكت ما انحدد.'));

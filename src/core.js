@@ -626,7 +626,7 @@ function save() {
   }, 300);
 }
 const defaults = () => ({
-  prefix: process.env.PREFIX || '!', perms: {}, aliases: {}, highRole: null, warnRole: null,
+  prefix: process.env.PREFIX || '#', perms: {}, aliases: {}, highRole: null, warnRole: null,
   warnSeq: 0, warns: [], special: { images: null, here: null, live: null },
   blockedImg: [], blockedVoice: [],
   protect: {
@@ -870,6 +870,7 @@ const META = {
   setlog: ['logs', 'تحديد روم لنوع لوق أو لكل اللوقات (بدون روم = إيقاف)', [S('type', 'النوع أو all', true, { ac: 'logs' }), Ch('channel', 'الروم')], o => [o.type, o.channel ? mt.channel(o.channel) : 'off']],
   // الإعدادات
   setprefix: ['settings', 'تغيير بادئة الأوامر', [S('prefix', 'البادئة')]],
+  setupranks: ['roles', 'ربط رتب الإدارة وصلاحياتها بأسمائها', []],
   highrole: ['settings', 'الرتبة العليا: كل من فيها أو أعلى يستخدم كل الأوامر', [Ro('role', 'الرتبة')]],
   setwarnrole: ['settings', 'رتبة تنعطى تلقائياً عند التحذير', [Ro('role', 'الرتبة')]],
   setspecial: ['settings', 'تحديد رتب الصور والهير واللايف', [S('type', 'النوع', true, { ch: [['images', 'صور'], ['here', 'هير'], ['live', 'لايف']] }), Ro('role', 'الرتبة')]],
@@ -909,8 +910,11 @@ const META = {
   // عام
   help: ['info', 'قائمة الأوامر مصنفة مع الشرح', []],
 };
+// الاختصارات الجاهزة: الاختصار -> الأمر الحقيقي
+const SHORT_GROUPS = [["عقوبات", [["باند", "ban"], ["فك-باند", "unban"], ["تايم", "timeout"], ["فك", "untimeout"], ["طرد", "kick"], ["تحذير", "warn"], ["تحذيرات", "warnings"], ["شيل", "delwarn"], ["صفر", "clearwarns"], ["نك", "nick"], ["بطيء", "slowmode"], ["منع-صور", "blockimg"], ["منع-فويس", "blockvoice"]]], ["رتب", [["رول", "addrole"], ["خذ", "removerole"], ["انشاء-رتبة", "createrole"], ["حذف-رتبة", "deleterole"], ["صور", "images"], ["هير", "here"], ["لايف", "live"], ["رتبة", "customrole"], ["حذف-خاصة", "delcustomrole"], ["ربط", "setupranks"]]], ["الشات", [["قفل", "lock"], ["فتح", "ochat"], ["سم", "rename"], ["خف", "hide"], ["ظهر", "show"], ["خف-الكل", "hideall"], ["خف-عدة", "mhide"], ["ظهر-عدة", "mshow"], ["مسح", "clear"], ["قل", "say"], ["امبد", "embed"]]], ["فويس", [["ميوت", "vmute"], ["دفن", "vdeafen"], ["فصل", "vkick"], ["سحب", "vpull"]]], ["خط وردود", [["خط", "line"], ["بلا-خط", "cline"], ["خط-تلقائي", "autoline"], ["صورة-خط", "setline"], ["رد", "autoreply"], ["حذف-رد", "dautoreply"], ["حذف-برقم", "dreply"], ["شات-ردود", "setrchat"], ["حذف-شات-ردود", "dltrchat"], ["رياكت", "autoreact"]]], ["رومات خاصة", [["شات-صور", "setpic"], ["افتار", "avtchats"], ["مسح-افتار", "avtclear"], ["تقييم", "feedrate"], ["قصايد", "feel"], ["غياب", "absrooms"], ["مسح-تلقائي", "setclear"]]], ["سجن وحماية", [["سجن", "prison"], ["افراج", "unprison"], ["مساجين", "prisoners"], ["تجهيز-سجن", "setprison"], ["بلاك", "blacklist"], ["فك-بلاك", "unblacklist"], ["عفو", "blexempt"], ["تجهيز-بلاك", "setblacklist"], ["حماية", "protect"], ["كلمة", "badword"], ["استثناء", "exempt"]]], ["ترحيب وتكت", [["ترحيب", "setwelcome"], ["مكان", "welcomepos"], ["جرب", "testwelcome"], ["خاص", "welcomedm"], ["تلقائية", "autorole"], ["تكت", "ticketpanel"], ["اقسام", "ticketcat"], ["ضبط-تكت", "ticketset"]]], ["إعدادات", [["بادئة", "setprefix"], ["صلاحية", "perm"], ["عليا", "highrole"], ["رتبة-تحذير", "setwarnrole"], ["مميزة", "setspecial"], ["اختصار", "alias"], ["حذف-اختصار", "unalias"], ["اختصارات", "aliases"], ["حالة", "setstatus"], ["نسخة", "backup"], ["استرجاع", "restore"], ["ايموجي", "addemoji"], ["قوانين", "rules"], ["داش", "dashboard"], ["لوق", "setlog"], ["لون", "setecolor"]]], ["متفرقة", [["الوان", "colors"], ["روم-رتب", "setcustomroom"], ["مرجع-قروب", "setgroupanchor"], ["مرجع-خاصة", "setcustomanchor"], ["مساعدة", "help"], ["بطاقة", "id"]]]];
+const SHORT = Object.fromEntries(SHORT_GROUPS.flatMap(([, list]) => list));
 const optsUsage = (name, prefix = '!') => { const m = META[name]; return `${prefix}${name} ` + (m?.[2] || []).filter(x => x.t !== 'file').map(x => x.r ? `<${x.d}>` : `[${x.d}]`).join(' '); };
-module.exports = { META, CATS, optsUsage };
+module.exports = { META, CATS, optsUsage, SHORT, SHORT_GROUPS };
 
 // بناء مصفوفة args من الخيارات (يستخدمها السلاش والداشبورد)
 function buildArgs(name, o) {
@@ -1004,11 +1008,13 @@ const { exec } = $load('exec');
 module.exports = client => client.on('messageCreate', async msg => {
   if (msg.author.bot || !msg.guild || !msg.member) return;
   const g = db.guild(msg.guildId);
+  if (!g.prefixMoved) { if (g.prefix === '!') g.prefix = '#'; g.prefixMoved = true; db.save(); }   // نقل البادئة مرة وحدة
   if (!msg.content.startsWith(g.prefix)) return;
+  if (g.prefix === '#' && /^#+\s/.test(msg.content)) return;   // عنوان ماركداون مو أمر
   const [first, ...args] = msg.content.slice(g.prefix.length).trim().split(/\s+/);
   if (!first) return;
   let n = first.toLowerCase();
-  n = g.aliases[n] || n;
+  n = g.aliases[n] || $load('meta').SHORT[n] || n;
   const cmd = client.commands.get(n) || client.aliasMap.get(n);
   if (cmd) exec(client, cmd, msg, args, g);
 });

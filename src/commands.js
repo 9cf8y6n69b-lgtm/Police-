@@ -902,6 +902,30 @@ const cmds = [
     if (!list.length) delete g.perms[cmd.name];
     db.save();
   } },
+  { name: 'setupranks', aliases: ['ربط-الرتب'], category: 'roles', async run({ msg, g, client }) {
+    if (msg.author.id !== msg.guild.ownerId) throw new UserError('هذا الأمر لمالك السيرفر فقط.');
+    const ranks = require('./economy')('ranks'), { found, missing } = ranks.linkRoles(msg.guild);
+    const from = {
+      Newbie: ['warn', 'warnings', 'clear'],
+      Skilled: ['timeout', 'untimeout', 'vmute', 'vkick'],
+      Supreme: ['kick', 'lock', 'vpull', 'prison', 'unprison'],
+      Alpha: ['ban', 'unban'],
+    };
+    for (const [min, cmds] of Object.entries(from)) {
+      const ids = ranks.NAMES.slice(ranks.NAMES.indexOf(min)).filter(n => found[n]).map(n => found[n].id);
+      if (ids.length) for (const c of cmds) g.perms[c] = [...ids];
+    }
+    // الرتبة العليا تاخذ كل الأوامر، فلازم Admin تكون فوق كل رتب السلم
+    const top = found.Admin && ranks.NAMES.every(n => !found[n] || found[n].position < found.Admin.position);
+    if (top) g.highRole = found.Admin.id;
+    db.save();
+    await send(msg, [
+      `**انربطت:** ${Object.entries(found).map(([n, x]) => `${n} ← <@&${x.id}>`).join('، ') || 'ولا رتبة'}`,
+      missing.length ? `**ما لقيتها أو مكررة:** ${missing.join('، ')}` : '',
+      found.Admin && !top ? 'رتبة Admin لازم تكون فوق رتب السلم، ما خليتها رتبة عليا.' : '',
+    ].filter(Boolean).join('\n'));
+    return { silent: true };
+  } },
   { name: 'highrole', aliases: ['رتبة-عليا', 'الرتبة-العليا'], category: 'settings', async run({ msg, args, g }) {
     const r = findRole(msg.guild, args.join(' ')); if (!r) throw usage(g, 'highrole <الرتبة>');
     g.highRole = r.id; db.save();
@@ -921,9 +945,13 @@ const cmds = [
     const k = (args[0] || '').toLowerCase(); if (!g.aliases[k]) throw new UserError('الاختصار غير موجود.');
     delete g.aliases[k]; db.save();
   } },
-  { name: 'aliases', aliases: ['الاختصارات'], category: 'settings', async run({ msg, g }) {
-    const e = Object.entries(g.aliases); if (!e.length) throw new UserError('ما فيه اختصارات.');
-    await send(msg, '### الاختصارات\n' + e.map(([k, v]) => `\`${k}\` ← \`${v}\``).join('\n')); return { silent: true };
+  { name: 'aliases', aliases: ['الاختصارات'], category: 'settings', public: true, async run({ msg, g }) {
+    const { SHORT_GROUPS } = require('./core')('meta');
+    const lines = SHORT_GROUPS.map(([title, list]) => `**${title}**\n` + list.map(([k, c]) => `${g.prefix}${k} \`${c}\``).join(' • '));
+    const own = Object.entries(g.aliases).map(([k, c]) => `${g.prefix}${k} \`${c}\``);
+    if (own.length) lines.push(`**اختصاراتك**\n${own.join(' • ')}`);
+    await send(msg, lines.join('\n'));
+    return { silent: true };
   } },
   { name: 'setspecial', aliases: ['تحديد-رتبة-خاصة'], category: 'settings', async run({ msg, args, g }) {
     const k = args[0], r = findRole(msg.guild, args.slice(1).join(' '));
