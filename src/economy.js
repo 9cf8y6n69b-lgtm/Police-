@@ -561,6 +561,7 @@ const R = gid => {
   const r = (db.guild(gid).ranks ||= {});
   if (!r.ladder?.length) r.ladder = JSON.parse(JSON.stringify(DEFAULT_LADDER));
   r.users ||= {}; r.pending ||= {}; if (r.warnDelay == null) r.warnDelay = 7;
+  if (r.inactivity == null) r.inactivity = true;
   return r;
 };
 const pts = rec => rec.tickets * 10 + Math.floor(rec.msgs / 100) * 5 + Math.floor((rec.voiceMs / 3600e3) * 3);
@@ -589,7 +590,10 @@ function progress(r, rec) {
   const i = idx(r, rec.rank);
   if (rec.rank === 'Admin' || i < 0 || i >= r.ladder.length - 1) return { next: null };
   const nx = r.ladder[i + 1], have = [pts(rec), rec.tickets, daysOf(rec)], need = [nx.points, nx.tickets, nx.days + rec.delay];
-  return { next: nx, have, need, ok: have.every((h, k) => h >= need[k]) };
+  const clean = { Senior: 30, Supreme: 30, Ace: 60, Alpha: 60 }[nx.name] || 0;
+  const lastWarn = Math.max(0, ...(rec.warnAt || []));
+  const block = clean && Date.now() - lastWarn < clean * DAY ? ` • لازم بدون إنذار آخر ${clean} يوم` : '';
+  return { next: nx, have, need, block, ok: !block && have.every((h, k) => h >= need[k]) };
 }
 
 /* ---------- العدّادات (تُستدعى من الشات/الفويس/التكت) ---------- */
@@ -650,7 +654,7 @@ async function promote(guild, member, by, { force = false } = {}) {
   if (!rec) return { ok: false, msg: 'العضو مو بسلم الرتب. سجّله بـ `/rank enroll`.' };
   const pg = progress(r, rec);
   if (!pg.next) return { ok: false, msg: rec.rank === 'Admin' ? 'هو Admin.' : 'وصل لآخر رتبة بالسلم (Admin باختيار الإدارة: `/rank admin`).' };
-  if (!pg.ok && !force) return { ok: false, msg: `الشروط ناقصة: ${['النقاط', 'التكت', 'الأيام'].map((l, k) => `${l} ${pg.have[k]}/${pg.need[k]}`).join(' • ')}` };
+  if (!pg.ok && !force) return { ok: false, msg: `الشروط ناقصة: ${['النقاط', 'التكت', 'الأيام'].map((l, k) => `${l} ${pg.have[k]}/${pg.need[k]}`).join(' • ')}${pg.block}` };
   const cur = r.ladder[idx(r, rec.rank)];
   try { await swapRole(guild, member, cur.roleId, pg.next.roleId); }
   catch (e) { return { ok: false, msg: `ما قدرت أغيّر الرتبة: ${e.message}. تأكد إن رتبة البوت أعلى من رتب السلم.` }; }
@@ -679,14 +683,14 @@ async function handle(i) {
     const rec = stateOf(i.guildId, i.member); if (!rec) return i.reply(note('ما عندك رتبة من سلم الإداريين.', false));
     const pg = progress(r, rec);
     if (!pg.next) return i.reply(note('ما فيه رتبة أعلى تطلبها.', false));
-    if (!pg.ok) return i.reply(note(`الشروط ناقصة: ${['النقاط', 'التكت', 'الأيام'].map((l, k) => `${l} ${pg.have[k]}/${pg.need[k]}`).join(' • ')}`, false));
+    if (!pg.ok) return i.reply(note(`الشروط ناقصة: ${['النقاط', 'التكت', 'الأيام'].map((l, k) => `${l} ${pg.have[k]}/${pg.need[k]}`).join(' • ')}${pg.block}`, false));
     if (r.pending[i.user.id]) return i.reply(note('طلبك الحالي قيد المراجعة.', false));
     const ch = r.requests && i.guild.channels.cache.get(r.requests);
     if (!ch) return i.reply(note('روم طلبات الترقية غير محدد، كلّم الإدارة.', false));
     const m = await ch.send({
       ...ui.msg(ui.box({
         title: `${E('up')} طلب ترقية`,
-        body: `<@${i.user.id}> يطلب الترقية من **${rec.rank}** إلى **${pg.next.name}**\nالنقاط **${pg.have[0]}** • التكت **${pg.have[1]}** • الأيام **${pg.have[2]}**`,
+        body: `<@${i.user.id}> يطلب الترقية من **${rec.rank}** إلى **${pg.next.name}**\nالنقاط **${pg.have[0]}** • التكت **${pg.have[1]}** • الأيام **${pg.have[2]}**${['Ace', 'Alpha'].includes(pg.next.name) ? '\nيحتاج تصويت الإدارة العليا قبل القبول' : ''}`,
         rows: [ui.row(ui.btn(`rk:ok:${i.user.id}`, 'قبول', 'check'), ui.btn(`rk:no:${i.user.id}`, 'رفض', 'cross'))], footer: BRAND,
       }), { pre: r.reviewRole ? `<@&${r.reviewRole}>` : undefined }),
       allowedMentions: { roles: r.reviewRole ? [r.reviewRole] : [] },
@@ -733,7 +737,7 @@ function panelMsg(r, image) {
       '-# النقاط والتكتات والأيام تبدأ من صفر بعد كل ترقية',
       '### النقاط', 'التكت المُستلَم والمُنجَز = **10** نقاط', 'كل **100** رسالة = **5** نقاط (السبام والتكرار وأوامر البوتات ما تنحسب)', 'كل **ساعة** فويس = **3** نقاط (AFK والدفن (Deafen) والجلوس لحالك ما تنحسب)',
       '### السلم', table, `Admin: باختيار الإدارة العليا من Alpha فقط`,
-      '### الشروط', `كل إنذار يأخر الترقية **${r.warnDelay}** أيام`, 'الغياب أسبوعين بدون عذر ينزلك رتبة', 'Senior وSupreme: تنزيل بدون إنذار بعد 30 يوم', 'Ace وAlpha: بدون إنذار بعد 60 يوم + تصويت الإدارة العليا',
+      '### الشروط', `كل إنذار يأخر الترقية **${r.warnDelay}** أيام`, 'الغياب أسبوعين بدون عذر ينزلك رتبة', 'Senior وSupreme: بدون إنذار آخر 30 يوم', 'Ace وAlpha: بدون إنذار آخر 60 يوم + تصويت الإدارة العليا',
     ].join('\n'),
     rows: [ui.row(ui.btn('rk:me', 'رتبتي', 'trophy'), ui.btn('rk:req', 'طلب الترقية', 'up'))], footer: BRAND,
   }));
@@ -804,13 +808,13 @@ async function command(i) {
   }
   if (sub === 'warn') {
     const rec = stateOf(i.guildId, m); if (!rec) return say('العضو مو بسلم الرتب.', false);
-    rec.warns++; rec.delay += r.warnDelay; db.save();
+    rec.warns++; rec.delay += r.warnDelay; (rec.warnAt ||= []).push(Date.now()); db.save();
     logTo(i.guild, `${E('cross')} إنذار لـ <@${m.id}>: ${i.options.getString('reason') || 'بدون سبب'} — تأخرت ترقيته ${r.warnDelay} أيام (المجموع ${rec.delay}) — بواسطة <@${i.user.id}>`);
     return say(`تم إنذار <@${m.id}>. الترقية تأخرت ${r.warnDelay} أيام (المجموع ${rec.delay}).`);
   }
   if (sub === 'unwarn') {
     const rec = stateOf(i.guildId, m); if (!rec || !rec.warns) return say('ما عليه إنذارات.', false);
-    rec.warns--; rec.delay = Math.max(0, rec.delay - r.warnDelay); db.save(); return say(`تم سحب إنذار. المتبقي ${rec.warns}.`);
+    rec.warns--; rec.warnAt?.pop(); rec.delay = Math.max(0, rec.delay - r.warnDelay); db.save(); return say(`تم سحب إنذار. المتبقي ${rec.warns}.`);
   }
   if (sub === 'excuse') {
     const rec = stateOf(i.guildId, m); if (!rec) return say('العضو مو بسلم الرتب.', false);
