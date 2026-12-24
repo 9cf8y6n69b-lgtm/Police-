@@ -464,11 +464,14 @@ async function run(force, reasonText) {
     ].filter(Boolean).join('\n');
     const payload = { content: text, files: [new AttachmentBuilder(buf, { name })] };
     let sent = false; lastError = null;
-    try { const user = await client.users.fetch(TARGET); await user.send(payload); sent = true; }
-    catch (e) { lastError = `الخاص: ${e.message}`; }
+    // إذا فيه روم محدد ما نرسل شي في الخاص
+    if (!process.env.BACKUP_CHANNEL_ID) {
+      try { const user = await client.users.fetch(TARGET); await user.send(payload); sent = true; }
+      catch (e) { lastError = `الخاص: ${e.message}`; }
+    }
     if (!sent && process.env.BACKUP_CHANNEL_ID) {
       try { const ch = await client.channels.fetch(process.env.BACKUP_CHANNEL_ID); await ch.send({ content: text, files: [new AttachmentBuilder(buf, { name })] }); sent = true; }
-      catch (e) { lastError += ` | الروم: ${e.message}`; }
+      catch (e) { lastError = `الروم: ${e.message}`; }
     }
     if (!sent) throw new Error(lastError);
     last = { hash, sections: sec };
@@ -503,7 +506,7 @@ async function backupNow(i) {
   if (!isOwner(i.user)) return deny(i);
   await i.deferReply({ flags: ui.EPH });
   const ok = await run(true, 'نسخة يدوية');
-  return i.editReply(ok ? `${E('check')} تم إرسال النسخة على الخاص.` : `${E('cross')} تعذر الإرسال: ${lastError || 'خطأ غير معروف'}\nتأكد إن الخاص مفتوح وإن البوت يشارك صاحب الحساب سيرفر، أو حط BACKUP_CHANNEL_ID في ملف leo.`);
+  return i.editReply(ok ? `${E('check')} تم إرسال النسخة ${process.env.BACKUP_CHANNEL_ID ? `في <#${process.env.BACKUP_CHANNEL_ID}>` : 'على الخاص'}.` : `${E('cross')} تعذر الإرسال: ${lastError || 'خطأ غير معروف'}\nتأكد إن الخاص مفتوح وإن البوت يشارك صاحب الحساب سيرفر، أو حط BACKUP_CHANNEL_ID في ملف leo.`);
 }
 
 async function restore(i) {

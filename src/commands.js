@@ -926,6 +926,15 @@ const cmds = [
     ].filter(Boolean).join('\n'));
     return { silent: true };
   } },
+  { name: 'myperms', aliases: ['صلاحياتي'], category: 'info', public: true, async run({ msg, g, client }) {
+    const { allowed } = require('./core')('exec');
+    const short = Object.fromEntries(Object.entries(require('./core')('meta').SHORT).map(([k, v]) => [v, k]));
+    const mine = [...client.commands.values()].filter(c => !c.public && allowed(msg.member, c, g));
+    await send(msg, mine.length
+      ? `**صلاحياتك (${mine.length} أمر)**\n` + mine.map(c => `${g.prefix}${short[c.name] || c.name}`).join(' • ')
+      : 'ما عندك صلاحيات إدارية، تقدر تستخدم الأوامر العامة بس.');
+    return { silent: true };
+  } },
   { name: 'highrole', aliases: ['رتبة-عليا', 'الرتبة-العليا'], category: 'settings', async run({ msg, args, g }) {
     const r = findRole(msg.guild, args.join(' ')); if (!r) throw usage(g, 'highrole <الرتبة>');
     g.highRole = r.id; db.save();

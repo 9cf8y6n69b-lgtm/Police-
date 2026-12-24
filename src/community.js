@@ -8,6 +8,42 @@ function $load(n) {
 module.exports = $load;
 
 /* ================= voice ================= */
+// آخر رقم تكت موجود في السيرفر (أسماء الرومات + رومات اللوق والطلبات) عشان الترقيم يكمل
+async function lastTicket(guild, logIds = []) {
+  let max = 0;
+  const see = (text, re) => { for (const x of String(text || '').matchAll(re)) max = Math.max(max, +x[1]); };
+  for (const c of guild.channels.cache.values()) see(c.name, /^ticket-(\d+)/g);
+  for (const id of new Set(logIds.filter(Boolean))) {
+    const list = await guild.channels.cache.get(id)?.messages.fetch({ limit: 100 }).catch(() => null);
+    for (const msg of list?.values() || []) {
+      if (msg.author.id !== guild.client.user.id) continue;
+      see(msg.content, /ticket-(\d+)|رقم التكت\D{0,8}(\d+)/g);
+      for (const a of msg.attachments.values()) see(a.name, /ticket-(\d+)/g);
+    }
+  }
+  return max;
+}
+
+// يرجّع رومات التكت المفتوحة اللي ضاعت من البيانات بعد التحديث
+async function adoptTickets(client) {
+  const stores = ['db', 'pdb'].map(n => require('./core')(n));
+  for (const guild of client.guilds.cache.values()) {
+    for (const ch of guild.channels.cache.values()) {
+      const num = +(/^ticket-(\d+)$/.exec(ch.name)?.[1] || 0);
+      if (!num || stores.some(s => s.guild(guild.id).tickets?.open?.[ch.id])) continue;
+      const owner = [...ch.permissionOverwrites.cache.values()].find(o => o.type === 1 && o.id !== client.user.id)?.id;
+      const first = await ch.messages.fetch({ after: '0', limit: 5 }).catch(() => null);
+      if (!owner || !first) continue;
+      const police = JSON.stringify([...first.values()].map(x => x.components)).includes('ptk:');
+      const store = stores[police ? 1 : 0], T = store.guild(guild.id).tickets;
+      if (!T?.cats.length) continue;
+      T.open[ch.id] = { owner, num, cat: T.cats[0].id, at: ch.createdTimestamp, claimer: null, closing: null, req: null };
+      T.seq = Math.max(T.seq, num);
+      store.save();
+    }
+  }
+}
+
 // تكت واحد لكل عضو (يشمل نظامي التكت)
 const openingTicket = new Set();
 async function oneTicket(i, run) {
@@ -929,6 +965,7 @@ async function openNow(i, catId) {
   const ex = Object.entries(t.open).find(([id, x]) => x.owner === i.user.id && i.guild.channels.cache.has(id));
   if (ex) return i.reply(note(`عندك تكت مفتوح: <#${ex[0]}>`, false));
   await i.deferReply({ flags: ui.EPH });
+  t.seq = Math.max(t.seq, await lastTicket(i.guild, [t.log, t.requests]));
   const num = ++t.seq, staff = rolesOf(t, cat).filter(r => i.guild.roles.cache.has(r));
   const ch = await i.guild.channels.create({
     name: `ticket-${pad(num)}`, type: ChannelType.GuildText,
@@ -1110,6 +1147,8 @@ async function command(i) {
 }
 
 function start(client) {
+  const adopt = () => adoptTickets(client).catch(e => console.error('[ticket] adopt', e.message));
+  if (client.isReady()) adopt(); else client.once(require('discord.js').Events.ClientReady, adopt);
   // أي تكت تحذف روّمه يدوياً ينشال من القائمة
   client.on('channelDelete', ch => { if (!ch.guildId) return; const t = T(ch.guildId); if (t.open[ch.id]) { delete t.open[ch.id]; db.save(); } });
   // انتهاء مهلة التقييم (يشتغل حتى بعد إعادة تشغيل البوت)
@@ -2172,6 +2211,7 @@ async function openTicketNow(i, catId) {
   const ex = Object.entries(T.open).find(([, t]) => t.owner === i.user.id);
   if (ex && i.guild.channels.cache.get(ex[0])) return i.reply(eph(`عندك تكت مفتوح: <#${ex[0]}>`));
   await i.deferReply({ flags: MessageFlags.Ephemeral });
+  T.seq = Math.max(T.seq, await lastTicket(i.guild, [T.log, T.requests]));
   const num = ++T.seq;
   const ch = await i.guild.channels.create({
     name: `ticket-${pad(num)}`, type: ChannelType.GuildText, parent: T.category && i.guild.channels.cache.get(T.category) ? T.category : null,
