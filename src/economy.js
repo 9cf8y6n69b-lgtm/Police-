@@ -585,6 +585,18 @@ function stateOf(gid, member, { create = true } = {}) {
   r.users[member.id] = rec; db.save(); return rec;
 }
 
+// يطابق السجل مع رتب العضو. changed = رتبه تغيرت يدوياً
+function syncMember(member, changed = false) {
+  if (member.user.bot) return;
+  const r = R(member.guild.id), rec = r.users[member.id];
+  if (!rec) return void stateOf(member.guild.id, member);
+  if (!changed) return;
+  const admin = r.adminRole && member.roles.cache.has(r.adminRole);
+  const held = r.ladder.filter(x => x.roleId && member.roles.cache.has(x.roleId));
+  const rank = admin ? 'Admin' : held[held.length - 1]?.name;
+  if (rank && rank !== rec.rank) { reset(rec, rank); db.save(); }   // ترقية أو تنزيل يدوي: يبدأ العد من جديد
+}
+
 // الشروط للرتبة التالية. missing = اللي ناقص
 function progress(r, rec) {
   const i = idx(r, rec.rank);
@@ -725,7 +737,23 @@ async function tick(client) {
     }
   }
 }
-function start(client) { client.once('ready', () => setInterval(() => tick(client).catch(e => console.error('[ranks]', e.message)), 3600e3)); }
+async function enrollAll(client) {
+  for (const guild of client.guilds.cache.values()) {
+    await guild.members.fetch().catch(e => console.error('[ranks] members', e.message));
+    if (!R(guild.id).ladder.some(x => x.roleId)) linkRoles(guild);
+    for (const m of guild.members.cache.values()) syncMember(m);
+  }
+}
+function start(client) {
+  client.once('ready', () => {
+    enrollAll(client).catch(e => console.error('[ranks]', e.message));
+    setInterval(() => tick(client).catch(e => console.error('[ranks]', e.message)), 3600e3);
+  });
+  client.on('guildMemberUpdate', (before, after) => {
+    const ids = [...R(after.guild.id).ladder.map(x => x.roleId), R(after.guild.id).adminRole].filter(Boolean);
+    if (ids.some(id => before.roles.cache.has(id) !== after.roles.cache.has(id))) syncMember(after, true);
+  });
+}
 
 /* ---------- لوحة الشرح ---------- */
 function panelMsg(r, image) {

@@ -2300,6 +2300,7 @@ async function interaction(i) {
     const req = t.req && i.guild.channels.cache.get(t.req.ch);
     const rm = req && await req.messages.fetch(t.req.msg).catch(() => null); if (rm) rm.edit({ content: `تم إغلاق التكت ${pad(t.num)} بواسطة <@${i.user.id}>`, components: [], allowedMentions: { parse: [] } }).catch(() => {});
     delete T.open[i.channelId]; db.save();
+    if (t.claimer && t.claimer !== t.owner) require('./economy')('ranks').ticketDoneAsync(i.guild, t.claimer).catch(() => {});
     setTimeout(() => i.channel.delete().catch(() => {}), 5000); return true;
   }
   return false;
