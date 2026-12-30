@@ -50,7 +50,7 @@ module.exports = new EventEmitter();
 /* ================= config ================= */
 $f.config = module => {
 module.exports = {
-  BRAND: 'Teem Leo',
+  BRAND: '𝖭𝟨𝖫 | نـطـل',
   COLOR: 0x2b2d31,
 };
 };
@@ -561,7 +561,7 @@ async function rankCard({ name, rank, next, have = [], need = [], final = '' }) 
     x.font = `bold ${size}px ${FONT}`; x.fillStyle = col; x.textAlign = al; x.textBaseline = 'middle'; x.fillText(String(t), px, py);
   };
   T(W - 60, 70, fit((x.font = `bold 44px ${FONT}`, x), clean(name), 560), 44, 'right');
-  T(60, 70, 'TEEM LEO', 30, 'left', '#aaaaaa');
+  T(60, 70, 'N6L | نـطـل', 30, 'left', '#aaaaaa');
   if (!next) { T(550, 330, final || 'وصلت أعلى رتبة، وAdmin باختيار الإدارة', 36); return c.toBuffer('image/png'); }
   T(550, 145, `${rank}  ›  ${next}`, 40);
   ['النقاط', 'التكت', 'الأيام'].forEach((label, k) => {
@@ -579,25 +579,26 @@ async function rankCard({ name, rank, next, have = [], need = [], final = '' }) 
 
 // أيقونة العقوبة (للصورة المصغرة في كارد العقوبات). تتولد مرة وحدة وتتخزن
 const PUNISH = {
-  warn: '#d9a21b', timeout: '#4f5bd5', untimeout: '#3ba776', ban: '#d64545', unban: '#3ba776', kick: '#e0782b', jail: '#8a5bd6', release: '#3ba776',
+  warn: '#d9a21b', timeout: '#4f5bd5', untimeout: '#3ba776', ban: '#d64545', unban: '#3ba776', kick: '#e0782b', jail: '#8a5bd6', release: '#3ba776', blacklist: '#99aab5', unblacklist: '#3ba776', down: '#d64545', undown: '#3ba776',
 };
 const _pi = {};
 function punishIcon(kind) {
   if (_pi[kind]) return _pi[kind];
   const S = 256, c = createCanvas(S, S), x = c.getContext('2d'), col = PUNISH[kind] || '#4f5bd5';
   x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 16; x.lineCap = 'round'; x.lineJoin = 'round'; x.globalAlpha = 0.85;
+  const shape = { blacklist: 'ban', down: 'ban', unblacklist: 'unban', undown: 'unban' }[kind] || kind;
   const circle = () => { x.beginPath(); x.arc(128, 128, 96, 0, Math.PI * 2); x.stroke(); };
-  if (kind === 'warn') {
+  if (shape === 'warn') {
     x.beginPath(); x.moveTo(128, 34); x.lineTo(224, 206); x.lineTo(32, 206); x.closePath(); x.stroke();
     x.beginPath(); x.moveTo(128, 90); x.lineTo(128, 148); x.stroke(); x.beginPath(); x.arc(128, 178, 5, 0, 7); x.fill();
-  } else if (kind === 'timeout' || kind === 'untimeout') {
+  } else if (shape === 'timeout' || shape === 'untimeout') {
     circle(); x.beginPath(); x.moveTo(128, 70); x.lineTo(128, 128); x.lineTo(170, 152); x.stroke();
-    if (kind === 'untimeout') { x.beginPath(); x.moveTo(60, 196); x.lineTo(196, 60); x.stroke(); }
-  } else if (kind === 'ban') {
+    if (shape === 'untimeout') { x.beginPath(); x.moveTo(60, 196); x.lineTo(196, 60); x.stroke(); }
+  } else if (shape === 'ban') {
     circle(); x.beginPath(); x.moveTo(60, 60); x.lineTo(196, 196); x.stroke();
-  } else if (kind === 'kick') {
+  } else if (shape === 'kick') {
     x.strokeRect(50, 40, 96, 176); x.beginPath(); x.moveTo(110, 128); x.lineTo(226, 128); x.moveTo(190, 92); x.lineTo(226, 128); x.lineTo(190, 164); x.stroke();
-  } else if (kind === 'jail') {
+  } else if (shape === 'jail') {
     x.strokeRect(44, 44, 168, 168); x.lineWidth = 10; for (const px of [86, 128, 170]) { x.beginPath(); x.moveTo(px, 44); x.lineTo(px, 212); x.stroke(); }
   } else {
     circle(); x.beginPath(); x.moveTo(84, 130); x.lineTo(116, 162); x.lineTo(176, 96); x.stroke();
@@ -626,7 +627,7 @@ function save() {
   }, 300);
 }
 const defaults = () => ({
-  prefix: process.env.PREFIX || '#', perms: {}, aliases: {}, highRole: null, warnRole: null,
+  prefix: '-', perms: {}, aliases: {}, highRole: null, warnRole: null,
   warnSeq: 0, warns: [], special: { images: null, here: null, live: null },
   blockedImg: [], blockedVoice: [],
   protect: {
@@ -635,7 +636,7 @@ const defaults = () => ({
     imgmulti: { on: false }, exemptRoles: [], exemptChannels: [],
   },
   logs: { all: null, types: {} },
-  welcome: { channel: null, pos: { x: 196, y: 306, size: 292 }, dm: '', autoroles: [], restore: true },
+  welcome: { channel: null, pos: { x: 592, y: 268, size: 270 }, dm: '', autoroles: [], restore: true },
   autoreplies: [],
   blacklist: { role: null, list: [], exemptUsers: [], exemptRoles: [] },
   tickets: { mode: 'select', category: null, requests: null, log: null, seq: 0, cats: [], transfers: [], staffRoles: [], open: {}, panelImage: '', insideImage: '', requestImage: '' },
@@ -795,15 +796,6 @@ const CATS = {
 const ST = ['badwords', 'spam', 'invites', 'links', 'repeat', 'imgmulti'].map(v => [v, v]);
 const META = {
   // الإدارة
-  ban: ['admin', 'حظر عضو من السيرفر', [U('user', 'العضو'), reason]],
-  unban: ['admin', 'فك الحظر عن عضو', [S('id', 'ايدي العضو'), reason]],
-  timeout: ['admin', 'إعطاء تايم أوت لعضو', [U('user', 'العضو'), S('duration', 'المدة مثل 10m أو 2h أو 1d'), reason]],
-  untimeout: ['admin', 'فك التايم أوت', [U('user', 'العضو'), reason]],
-  kick: ['admin', 'طرد عضو من السيرفر', [U('user', 'العضو'), reason]],
-  warn: ['admin', 'تحذير عضو وإعطاؤه رتبة التحذير', [U('user', 'العضو'), reason]],
-  warnings: ['admin', 'عرض تحذيرات عضو أو تحذيرات السيرفر', [U('user', 'العضو (فاضي = كل السيرفر)', false)]],
-  clearwarns: ['admin', 'مسح كل تحذيرات عضو أو كل السيرفر', [U('user', 'العضو', false), B('all', 'مسح كل تحذيرات السيرفر')], o => o.all ? ['all'] : o.user ? [mt.user(o.user)] : []],
-  delwarn: ['admin', 'مسح تحذير واحد برقمه', [I('number', 'رقم التحذير')]],
   nick: ['admin', 'تغيير اسم عضو (بدون اسم = يرجع الأصلي)', [U('user', 'العضو'), S('name', 'الاسم الجديد', false)]],
   slowmode: ['admin', 'تفعيل السلومود في الروم', [S('time', 'المدة مثل 5s أو 1m أو off')]],
   blockimg: ['admin', 'منع عضو من إرسال الصور نهائياً (مرة تفعل ومرة تفك)', [U('user', 'العضو')]],
@@ -839,10 +831,6 @@ const META = {
   blacklist: ['jail', 'إضافة عضو للبلاك ليست (ما يشوف أي روم)', [U('user', 'العضو'), reason]],
   unblacklist: ['jail', 'فك عضو من البلاك ليست', [U('user', 'العضو')]],
   blexempt: ['jail', 'إعفاء عضو أو رتبة من البلاك ليست', [U('user', 'العضو', false), Ro('role', 'الرتبة', false)]],
-  setprison: ['jail', 'تجهيز نظام السجن وتحديد الروم الصوتي', [Ch('channel', 'الروم الصوتي للسجن', true)]],
-  prison: ['jail', 'سجن عضو لمدة (المدة تنحسب وهو داخل روم السجن)', [U('user', 'العضو'), S('duration', 'المدة مثل 30m أو 2h'), reason]],
-  unprison: ['jail', 'إخراج عضو من السجن', [U('user', 'العضو')]],
-  prisoners: ['jail', 'عرض المسجونين والمدة المتبقية', []],
   // الترحيب
   setwelcome: ['welcome', 'تحديد روم الترحيب (بدون روم = إيقاف)', [Ch('channel', 'الروم')], o => [o.channel ? mt.channel(o.channel) : 'off']],
   welcomepos: ['welcome', 'تحديد مكان صورة العضو داخل صورة الترحيب', [I('x', 'مركز الدائرة أفقي'), I('y', 'مركز الدائرة عمودي'), I('size', 'قطر الدائرة')]],
@@ -850,11 +838,6 @@ const META = {
   welcomedm: ['welcome', 'رسالة خاصة تنرسل للعضو عند دخوله ({user} {server})', [S('text', 'النص أو off')]],
   autorole: ['welcome', 'رتبة تلقائية عند الدخول (مرة تضيف ومرة تحذف)', [Ro('role', 'الرتبة')]],
   // التكت
-  ticketpanel: ['tickets', 'إرسال لوحة فتح التكت', [Ch('channel', 'الروم (فاضي = الحالي)')]],
-  ticketcat: ['tickets', 'إدارة أقسام التكت (الأسهل من الداشبورد)', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('name', 'اسم القسم', false), Ro('role', 'رتبة القسم', false), S('desc', 'الوصف', false), S('emoji', 'الايموجي', false)],
-    o => o.action === 'add' ? ['add', o.name || '', '|', o.desc || '', '|', o.emoji || '', '|', o.role ? mt.role(o.role) : ''].join(' ').split(/\s+/) : [o.action, ...(o.name || '').split(/\s+/)].filter(Boolean)],
-  ticketset: ['tickets', 'إعدادات التكت (روم الطلبات/اللوق/الكاتيجوري/النوع)', [S('key', 'الإعداد', true, { ch: [['requests', 'روم الطلبات'], ['log', 'روم النسخ'], ['category', 'ايدي الكاتيجوري'], ['mode', 'النوع select/button'], ['panelimage', 'صورة اللوحة'], ['insideimage', 'صورة داخل التكت'], ['requestimage', 'صورة الطلبات']] }), S('value', 'القيمة (روم أو رابط أو ايدي)')],
-    o => [o.key, /^\d{15,20}$/.test(o.value) && ['requests', 'log'].includes(o.key) ? mt.channel(o.value) : o.value]],
   // الأنظمة التلقائية
   autoreply: ['channels', 'الردود التلقائية (مثل بروبوت)', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة رد نصي'], ['addreact', 'إضافة رياكشن'], ['wildcard', 'تبديل: يرد لو الكلمة داخل الرسالة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('trigger', 'الكلمة', false), S('response', 'الرد أو الايموجيات', false)],
     o => [o.action, ...[o.trigger, o.response].filter(Boolean).join(' | ').split(/\s+/)]],
@@ -869,24 +852,17 @@ const META = {
   // اللوقات
   setlog: ['logs', 'تحديد روم لنوع لوق أو لكل اللوقات (بدون روم = إيقاف)', [S('type', 'النوع أو all', true, { ac: 'logs' }), Ch('channel', 'الروم')], o => [o.type, o.channel ? mt.channel(o.channel) : 'off']],
   // الإعدادات
-  setprefix: ['settings', 'تغيير بادئة الأوامر', [S('prefix', 'البادئة')]],
   myperms: ['info', 'عرض صلاحياتك', []],
   setupranks: ['roles', 'ربط رتب الإدارة وصلاحياتها بأسمائها', []],
   highrole: ['settings', 'الرتبة العليا: كل من فيها أو أعلى يستخدم كل الأوامر', [Ro('role', 'الرتبة')]],
-  setwarnrole: ['settings', 'رتبة تنعطى تلقائياً عند التحذير', [Ro('role', 'الرتبة')]],
   setspecial: ['settings', 'تحديد رتب الصور والهير واللايف', [S('type', 'النوع', true, { ch: [['images', 'صور'], ['here', 'هير'], ['live', 'لايف']] }), Ro('role', 'الرتبة')]],
   perm: ['settings', 'تحديد الرتبة اللي تستخدم أمر (مرة تضيف ومرة تحذف)', [S('command', 'الأمر', true, { ac: 'cmds' }), Ro('role', 'الرتبة', false), B('clear', 'مسح كل رتب هذا الأمر')],
     o => [o.command, o.clear ? 'clear' : o.role ? mt.role(o.role) : ''].filter(Boolean)],
   alias: ['settings', 'إضافة اختصار لأمر', [S('short', 'الاختصار'), S('command', 'الأمر', true, { ac: 'cmds' })]],
   unalias: ['settings', 'حذف اختصار', [S('short', 'الاختصار')]],
   aliases: ['settings', 'عرض كل الاختصارات', []],
-  setstatus: ['settings', 'تغيير حالة البوت (يلعب/بث/..)', [S('type', 'النوع', true, { ch: [['playing', 'يلعب'], ['streaming', 'بث'], ['watching', 'يشاهد'], ['listening', 'يستمع'], ['competing', 'يتنافس'], ['off', 'إزالة']] }), S('text', 'النص', false), S('url', 'رابط البث', false)],
-    o => [o.type, ...(o.text || '').split(/\s+/).filter(Boolean), ...(o.url ? [o.url] : [])]],
-  backup: ['settings', 'إرسال نسخة كاملة من نظام البوت والإعدادات', []],
-  restore: ['settings', 'استرجاع الإعدادات من آخر نسخة', []],
   addemoji: ['settings', 'إضافة ايموجي للسيرفر من أي مكان', [S('emoji', 'الايموجي أو رابط', false), S('name', 'الاسم', false), F('file', 'صورة')]],
   rules: ['settings', 'إرسال القوانين بصورها', [Ch('channel', 'الروم (فاضي = الحالي)')]],
-  id: ['info', 'بطاقة الـ XP حقتك أو حقت عضو', [U('user', 'العضو', false)]],
   hide: ['channels', 'إخفاء شات', [Ch('channel', 'الشات')]],
   show: ['channels', 'إظهار شات', [Ch('channel', 'الشات')]],
   hideall: ['channels', 'إخفاء كل الشاتات', []],
@@ -909,10 +885,9 @@ const META = {
   embed: ['channels', 'إرسال إمبد', [Ch('channel', 'الشات'), S('text', 'الكلام')]],
   dashboard: ['settings', 'يرسل لك رابط دخول اللوحة بالخاص', []],
   // عام
-  help: ['info', 'قائمة الأوامر مصنفة مع الشرح', []],
 };
 // الاختصارات الجاهزة: الاختصار -> الأمر الحقيقي
-const SHORT_GROUPS = [["عقوبات", [["باند", "ban"], ["فك-باند", "unban"], ["تايم", "timeout"], ["فك", "untimeout"], ["طرد", "kick"], ["تحذير", "warn"], ["تحذيرات", "warnings"], ["شيل", "delwarn"], ["صفر", "clearwarns"], ["نك", "nick"], ["بطيء", "slowmode"], ["منع-صور", "blockimg"], ["منع-فويس", "blockvoice"]]], ["رتب", [["رول", "addrole"], ["خذ", "removerole"], ["انشاء-رتبة", "createrole"], ["حذف-رتبة", "deleterole"], ["صور", "images"], ["هير", "here"], ["لايف", "live"], ["رتبة", "customrole"], ["حذف-خاصة", "delcustomrole"], ["ربط", "setupranks"]]], ["الشات", [["قفل", "lock"], ["فتح", "ochat"], ["سم", "rename"], ["خف", "hide"], ["ظهر", "show"], ["خف-الكل", "hideall"], ["خف-عدة", "mhide"], ["ظهر-عدة", "mshow"], ["مسح", "clear"], ["قل", "say"], ["امبد", "embed"]]], ["فويس", [["ميوت", "vmute"], ["دفن", "vdeafen"], ["فصل", "vkick"], ["سحب", "vpull"]]], ["خط وردود", [["خط", "line"], ["بلا-خط", "cline"], ["خط-تلقائي", "autoline"], ["صورة-خط", "setline"], ["رد", "autoreply"], ["حذف-رد", "dautoreply"], ["حذف-برقم", "dreply"], ["شات-ردود", "setrchat"], ["حذف-شات-ردود", "dltrchat"], ["رياكت", "autoreact"]]], ["رومات خاصة", [["شات-صور", "setpic"], ["افتار", "avtchats"], ["مسح-افتار", "avtclear"], ["تقييم", "feedrate"], ["قصايد", "feel"], ["غياب", "absrooms"], ["مسح-تلقائي", "setclear"]]], ["سجن وحماية", [["سجن", "prison"], ["افراج", "unprison"], ["مساجين", "prisoners"], ["تجهيز-سجن", "setprison"], ["بلاك", "blacklist"], ["فك-بلاك", "unblacklist"], ["عفو", "blexempt"], ["تجهيز-بلاك", "setblacklist"], ["حماية", "protect"], ["كلمة", "badword"], ["استثناء", "exempt"]]], ["ترحيب وتكت", [["ترحيب", "setwelcome"], ["مكان", "welcomepos"], ["جرب", "testwelcome"], ["خاص", "welcomedm"], ["تلقائية", "autorole"], ["تكت", "ticketpanel"], ["اقسام", "ticketcat"], ["ضبط-تكت", "ticketset"]]], ["إعدادات", [["بادئة", "setprefix"], ["صلاحية", "perm"], ["عليا", "highrole"], ["رتبة-تحذير", "setwarnrole"], ["مميزة", "setspecial"], ["اختصار", "alias"], ["حذف-اختصار", "unalias"], ["اختصارات", "aliases"], ["حالة", "setstatus"], ["نسخة", "backup"], ["استرجاع", "restore"], ["ايموجي", "addemoji"], ["قوانين", "rules"], ["داش", "dashboard"], ["لوق", "setlog"], ["لون", "setecolor"]]], ["متفرقة", [["الوان", "colors"], ["روم-رتب", "setcustomroom"], ["مرجع-قروب", "setgroupanchor"], ["مرجع-خاصة", "setcustomanchor"], ["صلاحياتي", "myperms"], ["مساعدة", "help"], ["بطاقة", "id"]]]];
+const SHORT_GROUPS = [["عقوبات", [["نك", "nick"], ["بطيء", "slowmode"], ["منع-صور", "blockimg"], ["منع-فويس", "blockvoice"]]], ["رتب", [["رول", "addrole"], ["خذ", "removerole"], ["انشاء-رتبة", "createrole"], ["حذف-رتبة", "deleterole"], ["صور", "images"], ["هير", "here"], ["لايف", "live"], ["رتبة", "customrole"], ["حذف-خاصة", "delcustomrole"], ["ربط", "setupranks"]]], ["الشات", [["قفل", "lock"], ["فتح", "ochat"], ["سم", "rename"], ["خف", "hide"], ["ظهر", "show"], ["خف-الكل", "hideall"], ["خف-عدة", "mhide"], ["ظهر-عدة", "mshow"], ["مسح", "clear"], ["قل", "say"], ["امبد", "embed"]]], ["فويس", [["ميوت-صوت", "vmute"], ["دفن", "vdeafen"], ["فصل", "vkick"], ["سحب", "vpull"]]], ["خط وردود", [["خط", "line"], ["بلا-خط", "cline"], ["خط-تلقائي", "autoline"], ["صورة-خط", "setline"], ["رد", "autoreply"], ["حذف-رد", "dautoreply"], ["حذف-برقم", "dreply"], ["شات-ردود", "setrchat"], ["حذف-شات-ردود", "dltrchat"], ["رياكت", "autoreact"]]], ["رومات خاصة", [["شات-صور", "setpic"], ["افتار", "avtchats"], ["مسح-افتار", "avtclear"], ["تقييم", "feedrate"], ["قصايد", "feel"], ["غياب", "absrooms"], ["مسح-تلقائي", "setclear"]]], ["سجن وحماية", [["بلاك", "blacklist"], ["فك-بلاك", "unblacklist"], ["عفو", "blexempt"], ["تجهيز-بلاك", "setblacklist"], ["حماية", "protect"], ["كلمة", "badword"], ["استثناء", "exempt"]]], ["ترحيب وتكت", [["ترحيب", "setwelcome"], ["مكان", "welcomepos"], ["جرب", "testwelcome"], ["خاص", "welcomedm"], ["تلقائية", "autorole"]]], ["إعدادات", [["بادئة", "setprefix"], ["صلاحية", "perm"], ["عليا", "highrole"], ["مميزة", "setspecial"], ["اختصار", "alias"], ["حذف-اختصار", "unalias"], ["اختصارات", "aliases"], ["حالة", "setstatus"], ["نسخة", "backup"], ["استرجاع", "restore"], ["ايموجي", "addemoji"], ["قوانين", "rules"], ["داش", "dashboard"], ["لوق", "setlog"], ["لون", "setecolor"]]], ["متفرقة", [["الوان", "colors"], ["روم-رتب", "setcustomroom"], ["مرجع-قروب", "setgroupanchor"], ["مرجع-خاصة", "setcustomanchor"], ["صلاحياتي", "myperms"], ["بطاقة", "id"]]]];
 const SHORT = Object.fromEntries(SHORT_GROUPS.flatMap(([, list]) => list));
 const optsUsage = (name, prefix = '!') => { const m = META[name]; return `${prefix}${name} ` + (m?.[2] || []).filter(x => x.t !== 'file').map(x => x.r ? `<${x.d}>` : `[${x.d}]`).join(' '); };
 module.exports = { META, CATS, optsUsage, SHORT, SHORT_GROUPS };
@@ -1009,7 +984,8 @@ const { exec } = $load('exec');
 module.exports = client => client.on('messageCreate', async msg => {
   if (msg.author.bot || !msg.guild || !msg.member) return;
   const g = db.guild(msg.guildId);
-  if (!g.prefixMoved) { if (g.prefix === '!') g.prefix = '#'; g.prefixMoved = true; db.save(); }   // نقل البادئة مرة وحدة
+  const pre = require('./commands')('prefix').prefixOf(msg.guildId);
+  if (g.prefix !== pre) { g.prefix = pre; db.save(); }   // بادئة وحدة للنظامين
   if (!msg.content.startsWith(g.prefix)) return;
   if (g.prefix === '#' && /^#+\s/.test(msg.content)) return;   // عنوان ماركداون مو أمر
   const [first, ...args] = msg.content.slice(g.prefix.length).trim().split(/\s+/);

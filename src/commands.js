@@ -11,7 +11,6 @@ module.exports = $load;
 $f.commands = module => {
 const { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags, PermissionsBitField } = require('discord.js');
 const ui = require('./core')('ui');
-const host = require('./system')('host');
 const status = require('./system')('status');
 const bans = require('./moderation')('bans');
 const sticky = require('./community')('sticky');
@@ -41,7 +40,7 @@ const setup = new SlashCommandBuilder().setName('setup').setDescription('إعد�
       { name: 'الكل', value: 'all' }, { name: 'دخول', value: 'join' }, { name: 'خروج/فصل', value: 'leave' },
       { name: 'نقل', value: 'move' }, { name: 'ميوت', value: 'mute' }, { name: 'ديفن', value: 'deafen' },
       { name: 'إنشاء/حذف الرومات المؤقتة', value: 'room' }, { name: 'توثيق/حظر الرومات', value: 'trust' }, { name: 'الإدارة (باند/تايم/تحذير)', value: 'mod' },
-      { name: 'العقوبات (كل الأنواع بروم واحد)', value: 'punish' }, { name: 'عقوبة: التحذيرات', value: 'punish_warn' }, { name: 'عقوبة: التايم أوت', value: 'punish_timeout' }, { name: 'عقوبة: الباند', value: 'punish_ban' }, { name: 'عقوبة: الطرد', value: 'punish_kick' }, { name: 'عقوبة: السجن', value: 'punish_jail' }, { name: 'السجن', value: 'jail' }, { name: 'المخالفات الصوتية', value: 'violation' }, { name: 'حذف رسائل', value: 'msgdelete' },
+      { name: 'العقوبات (كل الأنواع بروم واحد)', value: 'punish' }, { name: 'عقوبة: التحذيرات', value: 'punish_warn' }, { name: 'عقوبة: التايم أوت', value: 'punish_timeout' }, { name: 'عقوبة: الباند', value: 'punish_ban' }, { name: 'عقوبة: الطرد', value: 'punish_kick' }, { name: 'عقوبة: السجن', value: 'punish_jail' }, { name: 'السجن', value: 'jail' }, { name: 'عقوبة: البلاك ليست', value: 'punish_blacklist' }, { name: 'داون (سحب الصلاحيات)', value: 'down' }, { name: 'المخالفات الصوتية', value: 'violation' }, { name: 'حذف رسائل', value: 'msgdelete' },
       { name: 'تعديل رسائل', value: 'msgedit' }, { name: 'حذف صور', value: 'msgimage' }))
     .addChannelOption(o => o.setName('channel').setDescription('الروم (يدعم المنتدى/threads only)').addChannelTypes(...LOGCH).setRequired(true)))
   .addSubcommand(s => s.setName('logs-auto').setDescription('إنشاء كاتجوري وقنوات اللوقات تلقائياً (مخفية عن الأعضاء)'))
@@ -92,19 +91,7 @@ const applyCmd = new SlashCommandBuilder().setName('apply').setDescription('نظ
   .addSubcommand(s => s.setName('list').setDescription('عرض التقديمات'));
 
 const OWN = PermissionFlagsBits.Administrator;
-const runCmd = new SlashCommandBuilder().setName('تشغيل').setDescription('تشغيل بوت جديد على نفس استضافة Teem Leo').setDefaultMemberPermissions(OWN);
-const statusCmd = new SlashCommandBuilder().setName('حالة').setDescription('التحكم بحالة Teem Leo والبوتات المستضافة').setDefaultMemberPermissions(OWN);
-const nameOpt = o => o.setName('name').setDescription('اسم البوت (المجلد)').setAutocomplete(true).setRequired(true);
-const hostCmd = new SlashCommandBuilder().setName('host').setDescription('إدارة البوتات المستضافة').setDefaultMemberPermissions(OWN)
-  .addSubcommand(s => s.setName('upload').setDescription('رفع بوت كملف zip')
-    .addAttachmentOption(o => o.setName('file').setDescription('ملف zip للبوت').setRequired(true))
-    .addStringOption(o => o.setName('name').setDescription('اسم المجلد (اختياري)')))
-  .addSubcommand(s => s.setName('list').setDescription('عرض البوتات'))
-  .addSubcommand(s => s.setName('stop').setDescription('إيقاف بوت').addStringOption(nameOpt))
-  .addSubcommand(s => s.setName('restart').setDescription('إعادة تشغيل بوت').addStringOption(nameOpt))
-  .addSubcommand(s => s.setName('logs').setDescription('سجل البوت').addStringOption(nameOpt))
-  .addSubcommand(s => s.setName('remove').setDescription('حذف بوت نهائياً').addStringOption(nameOpt));
-
+const statusCmd = new SlashCommandBuilder().setName('حالة').setDescription('التحكم بحالة 𝖭𝟨𝖫 | نـطـل').setDefaultMemberPermissions(OWN);
 const tempban = new SlashCommandBuilder().setName('tempban').setDescription('منع عضو من إنشاء رومات مؤقتة').setDefaultMemberPermissions(ADMIN)
   .addSubcommand(s => s.setName('add').setDescription('باند أو تايم أوت من الرومات المؤقتة')
     .addUserOption(o => o.setName('user').setDescription('العضو').setRequired(true))
@@ -137,19 +124,18 @@ const restoreCmd = new SlashCommandBuilder().setName('restore').setDescription('
   .addAttachmentOption(o => o.setName('file').setDescription('ملف النسخة (zip). لو تركته فاضي يستخدم آخر نسخة محفوظة محلياً'));
 
 async function register(client) {
-  const body = [setup, social, applyCmd, runCmd, statusCmd, hostCmd, tempban, stickyCmd, mapCmd, backupCmd, restoreCmd, ...extra.builders].map(c => c.toJSON());
+  const body = [setup, social, applyCmd, statusCmd, tempban, stickyCmd, mapCmd, require('./guide').slash, backupCmd, restoreCmd, ...extra.builders].map(c => c.toJSON());
   if (process.env.GUILD_ID) await client.guilds.cache.get(process.env.GUILD_ID)?.commands.set(body);
   else await client.application.commands.set(body);
   console.log('[commands] registered');
 }
 
 async function run(i) {
+  if (i.commandName === 'خريطه') return require('./guide').open(i);
   if (await extra.run(i)) return;
   const g = db.guild(i.guildId);
   if (i.commandName === 'apply') return apply.command(i);
-  if (i.commandName === 'تشغيل') return host.panel(i);
   if (i.commandName === 'حالة') return status.panel(i);
-  if (i.commandName === 'host') return host.command(i);
   if (i.commandName === 'backup') return backup.backupNow(i);
   if (i.commandName === 'restore') return backup.restore(i);
   if (i.commandName === 'sticky') return sticky.command(i);
@@ -223,7 +209,8 @@ async function run(i) {
         name: 'Voice Logs', type: ChannelType.GuildCategory,
         permissionOverwrites: [{ id: i.guild.id, deny: [PermissionsBitField.Flags.ViewChannel] }],
       });
-      for (const [k, n] of [['join', 'join-logs'], ['leave', 'disconnect-logs'], ['move', 'move-logs'], ['mute', 'mute-logs'], ['deafen', 'deafen-logs'], ['room', 'log-create'], ['trust', 'log-trust'], ['mod', 'log-mod'], ['punish_warn', 'warn-logs'], ['punish_timeout', 'timeout-logs'], ['punish_ban', 'ban-logs'], ['punish_kick', 'kick-logs'], ['punish_jail', 'jail-cards'], ['jail', 'log-jail'], ['violation', 'log-violation'], ['msgdelete', 'log-msg-delete'], ['msgedit', 'log-msg-edit'], ['msgimage', 'log-images']]) {
+      for (const [k, n] of [['join', 'join-logs'], ['leave', 'disconnect-logs'], ['move', 'move-logs'], ['mute', 'mute-logs'], ['deafen', 'deafen-logs'], ['room', 'log-create'], ['trust', 'log-trust'], ['mod', 'log-mod'], ['punish_warn', 'warn-logs'], ['punish_timeout', 'timeout-logs'], ['punish_ban', 'ban-logs'], ['punish_kick', 'kick-logs'], ['punish_jail', 'jail-cards'], ['punish_blacklist', 'blacklist-logs'], ['down', 'down-logs'], ['jail', 'log-jail'], ['violation', 'log-violation'], ['msgdelete', 'log-msg-delete'], ['msgedit', 'log-msg-edit'], ['msgimage', 'log-images']]) {
+        if (g.logs[k] && i.guild.channels.cache.has(g.logs[k])) continue;   // موجودة من قبل
         g.logs[k] = (await i.guild.channels.create({ name: n, type: ChannelType.GuildText, parent: cat.id })).id;
       }
       db.save(); return i.editReply(`${E('check')} تم إنشاء قنوات اللوقات.`);
@@ -551,17 +538,18 @@ const help = $load('help');
 
 const CMDS = {
   ban: ['ban', 'باند'], unban: ['unban', 'فك_باند'], kick: ['kick', 'طرد'],
-  timeout: ['timeout', 'mute', 'تايم', 'ميوت'], untimeout: ['untimeout', 'unmute', 'فك_تايم'],
+  timeout: ['timeout', 'تايم'], untimeout: ['untimeout', 'فك_تايم'],
   warn: ['warn', 'تحذير'], warns: ['warns', 'تحذيرات'], jail: ['jail', 'سجن'], release: ['release', 'افراج', 'إفراج'],
   points: ['points', 'نقاط', 'رصيد'], streak: ['streak', 'ستريك'], top: ['top', 'توب', 'ارسل_توب'], myrank: ['myrank', 'رتبتي'], help: ['help', 'اوامر', 'الاوامر', 'مساعدة'],
 };
 const LOOKUP = Object.fromEntries(Object.entries(CMDS).flatMap(([k, arr]) => arr.map(a => [a, k])));
 const NEED = { top: P.ManageGuild, ban: P.BanMembers, unban: P.BanMembers, kick: P.KickMembers, timeout: P.ModerateMembers, untimeout: P.ModerateMembers, warn: P.ModerateMembers, warns: P.ModerateMembers, jail: P.ModerateMembers, release: P.ModerateMembers };
-const S = gid => { const s = db.guild(gid).settings; s.prefix ??= '-'; s.prefixMode ||= 'prefix'; return s; };
+const S = gid => { const s = db.guild(gid).settings; if (!s.n6lPrefix) { s.prefix = '-'; s.n6lPrefix = true; db.save(); } s.prefix ??= '-'; s.prefixMode ||= 'prefix'; return s; };
 const idOf = t => (t || '').replace(/[<@!>]/g, '').match(/^\d{15,22}$/)?.[0] || null;
 
 async function onMessage(client, m) {
   if (!m.guildId || m.author.bot || !m.content) return;
+  if (await require('./moderation')('down').onMessage(m)) return;
   const s = S(m.guildId);
   let text = m.content.trim(), viaPrefix = false;
   if (s.prefixMode !== 'none' && s.prefix && text.startsWith(s.prefix)) { text = text.slice(s.prefix.length); viaPrefix = true; }
@@ -614,7 +602,7 @@ async function command(i) {
   }), { eph: true }));
 }
 
-module.exports = { onMessage, command };
+module.exports = { onMessage, command, prefixOf: gid => S(gid).prefix, words: Object.keys(LOOKUP) };
 };
 
 /* ================= help ================= */
@@ -634,7 +622,7 @@ const SECTIONS = [
     '`/jail setup` تجهيز السجن', '`/jail add` سجن عضو (مدة + سبب)', '`/jail release` إفراج', '`/jail list` السجناء', '`/jail history` سوابق عضو',
     '`/jail immune` رتبة مستثناة • `/jail keep` رتبة تبقى مع السجين', '`/jail quran` مصدر القرآن • `/jail durations` مدد المخالفات'] },
   { k: 'mod', t: 'الإدارة', i: 'hammer', lines: [
-    '`/ban` `/unban` `/kick` `/timeout` `/untimeout` `/warn` `/warns`', '`/mod warn-roles` رتب التحذيرات • `/mod clear-warns`',
+    '`/ban` `/unban` `/kick` `/timeout` `/untimeout` `/warn` `/warns`', '**داون @عضو سبب** يسحب رتب الإدارة ويحفظها • **فك @عضو** أو **افراج @عضو** يرجعها', '`/mod warn-roles` رتب التحذيرات • `/mod clear-warns`',
     'كلها بلوق الإدارة. نصياً: ban/باند • kick/طرد • timeout/تايم • warn/تحذير • jail/سجن • release/افراج'] },
   { k: 'eco', t: 'النقاط والستريك', i: 'flame', lines: [
     '`/eco streak` روم الستريك • `/eco streak-panel` لوحة الستريك', '`/top send` أو `-توب`: صورة التوب + أزرار (ستريك / شات / فويس / تفاعلي / نقاط) وتتحدث لحالها', '`/eco config` الأسعار والحدود، ونقاط الستريك اليومي والتكت والتقييم • `/eco milestone` جوائز المراحل • `/eco stats`',
@@ -663,10 +651,17 @@ const SECTIONS = [
   { k: 'setup', t: 'اللوقات والإعدادات', i: 'gear', lines: [
     '`/setup logs` تحديد روم لوق • `/setup logs-auto` ينشئ قنوات اللوقات', '`/prefix set|mode|show` البريفكس: بريفكس / بدون / الاثنين',
     '**الداشبورد** تقدر تضبط منه كل شي (تبويب الضبط).'] },
-  { k: 'host', t: 'الاستضافة والنسخ', i: 'bot', lines: [
-    '`/تشغيل` تشغيل بوت مستضاف • `/host upload|list|stop|restart|logs|remove`', '`/حالة` التحكم بالحالة (Teem Leo والمستضافة)',
+  { k: 'host', t: 'الحالة والنسخ', i: 'bot', lines: [
+    '`/حالة` التحكم بالحالة',
     '`/backup` نسخة الحين • `/restore` استرجاع من ملف'] },
 ];
+// أوامر الإدارة والحماية النصية (كانت مساعدة Police)
+{
+  const { META, CATS } = require('./core')('meta');
+  const by = {};
+  for (const [name, m] of Object.entries(META)) (by[m[0]] ||= []).push(`\`-${name}\``);
+  SECTIONS.push({ k: 'text', t: 'الإدارة والحماية النصية', i: 'shield', lines: Object.entries(by).map(([c, l]) => `**${CATS[c]}:** ${l.join(' ')}`) });
+}
 
 function payload(key) {
   const sec = SECTIONS.find(s => s.k === key);
@@ -926,6 +921,10 @@ const cmds = [
     ].filter(Boolean).join('\n'));
     return { silent: true };
   } },
+  { name: 'myrank', aliases: ['رتبتي'], category: 'info', public: true, async run({ msg }) {
+    await msg.channel.send(await require('./economy')('ranks').cardPayload(msg.guild, msg.member));
+    return { silent: true };
+  } },
   { name: 'myperms', aliases: ['صلاحياتي'], category: 'info', public: true, async run({ msg, g, client }) {
     const { allowed } = require('./core')('exec');
     const short = Object.fromEntries(Object.entries(require('./core')('meta').SHORT).map(([k, v]) => [v, k]));
@@ -1047,7 +1046,7 @@ const EXAMPLES = {
   setstatus: 'streaming Norv', say: '#شات هلا والله', embed: '#شات هلا والله', timeout: '@عضو 10m', prison: '@عضو 30m',
   setclear: '#شات 10s', slowmode: '5s', setecolor: '#ff0000', setprefix: '?', rename: 'اسم-جديد', protect: 'spam on',
   badword: 'add كلمة', autoreply: 'add السلام | وعليكم السلام', autoreact: '#شات all <ايموجي>', alias: 'باند ban', perm: 'ban @رتبة',
-  welcomepos: '196 306 292', setspecial: 'images @رتبة', ticketset: 'requests #شات', setlog: 'all #شات',
+  welcomepos: '592 268 270', setspecial: 'images @رتبة', ticketset: 'requests #شات', setlog: 'all #شات',
 };
 function exampleOf(c, g) {
   const rest = EXAMPLES[c.name] ?? (c.opts || []).filter(o => o.r).map(o => SAMPLE[o.t] || o.ch?.[0][0] || o.d.split(' ')[0]).join(' ');

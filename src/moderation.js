@@ -125,6 +125,97 @@ async function slash(i) {
 module.exports = { ban, unban, kick, timeout, untimeout, warn, warns, clearWarns, slash, M, P };
 };
 
+/* ================= down ================= */
+$f.down = module => {
+// داون: يسحب رتب الإدارة ويحفظها، وفك/افراج يرجعها
+const { PermissionFlagsBits: P } = require('discord.js');
+const db = require('./core')('db');
+const ui = require('./core')('ui');
+const { E } = require('./core')('icons');
+const { BRAND } = require('./core')('config');
+const punish = $load('punish');
+
+const ADMIN_PERMS = [P.Administrator, P.ManageGuild, P.ManageRoles, P.ManageChannels, P.ManageMessages, P.ManageWebhooks, P.ManageNicknames,
+  P.BanMembers, P.KickMembers, P.ModerateMembers, P.MuteMembers, P.DeafenMembers, P.MoveMembers, P.MentionEveryone, P.ViewAuditLog];
+const D = gid => { const g = db.guild(gid); g.down ||= {}; return g.down; };
+const isDown = (gid, uid) => !!D(gid)[uid];
+const list = ids => ids.map(id => `<@&${id}>`).join(' ') || '—';
+const outranks = (guild, by, role) => by.id === guild.ownerId || by.roles.highest.position > role.position;
+const prisoner = (gid, uid) => db.guild(gid).jail?.prisoners?.[uid];
+
+async function down(guild, by, member, reason, link) {
+  if (member.id === guild.ownerId || member.id === by.id || member.user.bot) throw new Error('ما يمدي تسوي داون لهذا العضو.');
+  if (by.id !== guild.ownerId && by.roles.highest.position <= member.roles.highest.position) throw new Error('رتبته أعلى أو مثل رتبتك.');
+  const jailed = prisoner(guild.id, member.id);   // المسجون رتبه محفوظة عند السجن
+  const ids = [...new Set([...member.roles.cache.keys(), ...(jailed?.roles || [])])];
+  const admin = ids.map(id => guild.roles.cache.get(id)).filter(r => r && r.id !== guild.id && ADMIN_PERMS.some(p => r.permissions.has(p, false)));
+  const take = admin.filter(r => r.editable);
+  if (!take.length) throw new Error(admin.length ? 'ما أقدر أسحب رتبه، ارفع رتبة البوت فوقها.' : 'ما عنده رتب إدارية.');
+  const takeIds = take.map(r => r.id);
+  const held = takeIds.filter(id => member.roles.cache.has(id));
+  if (held.length) await member.roles.remove(held, `Down by ${by.user.tag}: ${reason}`);
+  if (jailed) jailed.roles = jailed.roles.filter(id => !takeIds.includes(id));
+  const old = D(guild.id)[member.id];
+  const roles = [...new Set([...(old?.roles || []), ...takeIds])];
+  D(guild.id)[member.id] = { roles, by: by.id, reason, at: Date.now() };
+  db.save();
+  punish.post(guild, { kind: 'down', mod: by.id, targetId: member.id, reason, link, extra: [`**الرتب المسحوبة (${roles.length}) :** ${list(roles)}`] });
+  const left = admin.filter(r => !r.editable).map(r => r.id);
+  return { roles, left };
+}
+
+async function undown(guild, by, uid, link) {
+  const rec = D(guild.id)[uid];
+  if (!rec) throw new Error('هذا العضو ما عليه داون.');
+  if (by.id === uid) throw new Error('ما يمدي تفك نفسك.');
+  const member = await guild.members.fetch(uid).catch(() => null);
+  if (!member) throw new Error('العضو مو موجود بالسيرفر، رتبه محفوظة لين يرجع.');
+  const roles = rec.roles.map(id => guild.roles.cache.get(id)).filter(Boolean);
+  if (roles.some(r => !outranks(guild, by, r))) throw new Error('فيه رتبة محفوظة أعلى من رتبتك.');
+  if (roles.some(r => !r.editable)) throw new Error('ارفع رتبة البوت فوق الرتب المحفوظة.');
+  const ids = roles.map(r => r.id), jailed = prisoner(guild.id, uid);
+  if (jailed) jailed.roles = [...new Set([...jailed.roles, ...ids])];   // ترجع له مع الإفراج من السجن
+  else if (ids.length) await member.roles.add(ids, `Undown by ${by.user.tag}`);
+  delete D(guild.id)[uid]; db.save();
+  punish.post(guild, { kind: 'undown', mod: by.id, targetId: uid, reason: rec.reason, link, extra: [`**الرتب المرجعة (${ids.length}) :** ${list(ids)}`] });
+  return ids;
+}
+
+const WORDS = /^[-!.]?(داون|down|undown|فك[ -]?داون|فك|افراج|إفراج|release)(?=\s|$)/i;
+// يرجع true إذا تعامل مع الرسالة
+async function onMessage(m) {
+  const hit = m.content?.trim().match(WORDS);
+  if (!hit || !m.member?.permissions.has(P.Administrator)) return false;
+  const word = hit[1].toLowerCase(), args = m.content.trim().slice(hit[0].length).trim().split(/\s+/).filter(Boolean);
+  let uid = args[0]?.replace(/[<@!>]/g, '').match(/^\d{15,22}$/)?.[0] || null;
+  if (!uid && !args.length && m.reference?.messageId) {   // رد على رسالة العضو أو على أمر الداون
+    const ref = await m.channel.messages.fetch(m.reference.messageId).catch(() => null);
+    uid = ref && (isDown(m.guildId, ref.author.id) ? ref.author.id : ref.mentions.users.find(u => isDown(m.guildId, u.id))?.id) || null;
+  }
+  if (!uid) return false;
+  const isDownCmd = word === 'داون' || word === 'down';
+  if (!isDownCmd && !isDown(m.guildId, uid)) return false;   // افراج/فك لغير الداون يروح للأوامر العادية
+  const reply = (title, body) => m.channel.send({ ...ui.msg(ui.box({ title, body, footer: BRAND })), reply: { messageReference: m.id, failIfNotExists: false }, allowedMentions: { parse: [] } }).catch(() => {});
+  try {
+    if (isDownCmd) {
+      const member = await m.guild.members.fetch(uid).catch(() => null);
+      if (!member) throw new Error('العضو مو موجود بالسيرفر.');
+      const reason = args.slice(1).join(' ') || 'بدون سبب';
+      const r = await down(m.guild, m.member, member, reason, m.url);
+      await reply(`${E('lock')} تم سحب الصلاحيات`, `<@${uid}>\n**السبب:** ${reason}\n**الرتب المسحوبة (${r.roles.length}):** ${list(r.roles)}${r.left.length ? `\n**ما قدرت أسحب:** ${list(r.left)}` : ''}\n**بواسطة:** <@${m.author.id}>`);
+    } else {
+      const ids = await undown(m.guild, m.member, uid, m.url);
+      const jail = $load('jail');
+      if (/افراج|إفراج|release/.test(word) && prisoner(m.guildId, uid)) await jail.release(m.guild, uid, { by: m.author.id, reason: 'إفراج يدوي' });
+      await reply(`${E('check')} تم فك سحب الصلاحيات`, `<@${uid}>\n**رتب مرجعة:** ${ids.length}\n**بواسطة:** <@${m.author.id}>`);
+    }
+  } catch (e) { await reply(null, `${E('cross')} ${e.message}`); }
+  return true;
+}
+
+module.exports = { down, undown, isDown, onMessage };
+};
+
 /* ================= bans ================= */
 $f.bans = module => {
 // باند / تايم أوت من إنشاء الرومات المؤقتة
@@ -459,9 +550,11 @@ const { sendLog } = require('./core')('logsend');
 const KINDS = {
   warn: ['تحذير', 0xd9a21b], timeout: ['تايم أوت', 0x4f5bd5], untimeout: ['فك تايم أوت', 0x3ba776],
   ban: ['باند', 0xd64545], unban: ['فك باند', 0x3ba776], kick: ['طرد', 0xe0782b], jail: ['سجن', 0x8a5bd6], release: ['إفراج', 0x3ba776],
+  blacklist: ['بلاك ليست', 0x23272a], unblacklist: ['فك بلاك ليست', 0x3ba776], down: ['داون', 0xd64545], undown: ['فك داون', 0x3ba776],
 };
 // كل نوع له روم لحاله (punish_warn ...)، وإذا ما انحدد يروح للروم العام punish
-const ROOM = { warn: 'warn', timeout: 'timeout', untimeout: 'timeout', ban: 'ban', unban: 'ban', kick: 'kick', jail: 'jail', release: 'jail' };
+const ROOM = { warn: 'warn', timeout: 'timeout', untimeout: 'timeout', ban: 'ban', unban: 'ban', kick: 'kick', jail: 'jail', release: 'jail',
+  blacklist: 'blacklist', unblacklist: 'blacklist', down: 'down', undown: 'down' };
 function dur(ms) {
   const s = Math.max(0, Math.round(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return [d && `${d} يوم`, h && `${h} ساعة`, m && `${m} دقيقة`].filter(Boolean).join(' و ') || `${s} ثانية`;
@@ -477,7 +570,7 @@ async function post(guild, { kind, mod, targetId, reason, ms, link, extra = [] }
       `**إلى :** <@${targetId}>`,
       `**بواسطة :** <@${modId}>`,
       link ? `**الرسالة :** [اضغط هنا](${link})` : '',
-      ...(kind === 'ban' ? ['**المدة :** دائم'] : []),
+      ...(!timed && ['warn', 'ban', 'kick', 'blacklist', 'down'].includes(kind) ? ['**المدة :** بدون حد', '**ينتهي في :** بدون حد'] : []),
       ...(timed ? [`**المدة :** ${dur(ms)}`, `**ينتهي في :** <t:${Math.floor((Date.now() + ms) / 1000)}:f>`] : []),
       ...extra.filter(Boolean),
     ].filter(Boolean);
@@ -488,7 +581,7 @@ async function post(guild, { kind, mod, targetId, reason, ms, link, extra = [] }
       .setDescription(`${lines.join('\n')}\n\`\`\`السبب : ${clean}\`\`\``)
       .setThumbnail('attachment://p.png')
       .setFooter({ text: mu?.username || 'النظام', iconURL: mu?.displayAvatarURL() }).setTimestamp();
-    const g = require('./core')('db').guild(guild.id), own = `punish_${ROOM[kind]}`;
+    const g = require('./core')('db').guild(guild.id), own = ROOM[kind] === 'down' ? 'down' : `punish_${ROOM[kind]}`;
     await sendLog(guild, g.logs[own] ? own : 'punish', { embeds: [e], files: [file] });
   } catch (e) { console.error('[punish]', e.message); }
 }
@@ -747,7 +840,7 @@ const db = require('./core')('db');
 
 const cache = new Map();           // id -> {author, channelId, content, files:[{name,buf}], at}
 let bytes = 0;
-const MAXB = 60 * 1024 * 1024, MAXN = 4000;
+const MAXB = 20 * 1024 * 1024, MAXN = 2000;
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 function trim() {
@@ -797,7 +890,7 @@ async function onDelete(m) {
   const c = ui.box({
     title: `${E(hasImg ? 'image' : 'trash')} ${hasImg ? 'حذف صورة' : 'حذف رسالة'}`,
     body: [
-      `**الكاتب:** <@${author.id}> (${author.tag})`, `**الروم:** <#${m.channelId}>`, `**الحاذف:** ${by ? `<@${by.id}>` : 'الكاتب نفسه أو غير معروف'}`,
+      `**الكاتب:** <@${author.id}> **${author.tag}** • \`${author.id}\``, `**الروم:** <#${m.channelId}>`, `**الحاذف:** ${by ? `<@${by.id}>` : 'الكاتب نفسه أو غير معروف'}`,
       `**الوقت:** <t:${Math.floor(Date.now() / 1000)}:F>`,
       content ? `**المحتوى:**\n${cut(content, 1500)}` : (e ? '' : '**المحتوى:** غير متاح (الرسالة قديمة أو Message Content Intent مو مفعّل)'),
     ].filter(Boolean).join('\n'),
@@ -816,7 +909,7 @@ async function onUpdate(o, n) {
   const c = ui.box({
     title: `${E('rename')} تعديل رسالة`,
     body: [
-      `**الكاتب:** <@${n.author?.id || e?.author.id}>`, `**الروم:** <#${n.channelId}> • [الرسالة](https://discord.com/channels/${n.guildId}/${n.channelId}/${n.id})`,
+      `**الكاتب:** <@${n.author?.id || e?.author.id}> **${n.author?.username || e?.author.tag || ''}**`, `**الروم:** <#${n.channelId}> • [الرسالة](https://discord.com/channels/${n.guildId}/${n.channelId}/${n.id})`,
       `**قبل:**\n${before ? cut(before, 900) : '(غير متاح)'}`, `**بعد:**\n${cut(after, 900)}`,
     ].join('\n'),
     footer: BRAND,
@@ -868,20 +961,16 @@ const snapshot = (channel, hid) => (channel ? [...channel.members.values()].map(
 
 async function emit(type, { guild, member, roomChannel, byUser, statusText, from, to }) {
   const t = TYPES[type];
-  const png = await roomCard({
-    name: roomChannel?.name || 'Unknown room', createdAt: roomChannel?.createdTimestamp || Date.now(),
-    status: statusText, statusIcon: t.statusIcon, members: snapshot(roomChannel, member.id),
-  });
   const lines = type === 'move'
     ? [`${E('leave')} **من:** ${from ? `<#${from.id}>` : '`unknown`'}`, `${E('join')} **إلى:** ${to ? `<#${to.id}>` : '`unknown`'}`]
     : [`${E('speaker')} **الروم:** ${roomChannel ? `<#${roomChannel.id}>` : '`unknown`'}`];
   const by = byUser || member.user;
   const c = ui.box({
     title: `${E(t.icon)} ${t.title}`,
-    body: [`${E('trusted')} **العضو:** <@${member.id}> (${member.displayName})`, ...lines, `${E('shield')} **بواسطة:** <@${by.id}>`].join('\n'),
-    image: 'attachment://card.png', footer: `${BRAND} • ${guild.name}`,
+    body: [`${E('trusted')} **العضو:** <@${member.id}> **${member.displayName}** (\`${member.user.username}\`)`, ...lines, `${E('shield')} **بواسطة:** <@${by.id}>`].join('\n'),
+    thumb: member.displayAvatarURL({ extension: 'png', size: 128 }), footer: `${BRAND} • ${guild.name}`,
   });
-  await sendLog(guild, t.cfg || type, ui.msg(c, { files: [new AttachmentBuilder(png, { name: 'card.png' })] }));
+  await sendLog(guild, t.cfg || type, ui.msg(c));
 }
 
 async function onVoice(o, n) {
@@ -944,12 +1033,14 @@ const commands = [
     if (m.voice.channelId) m.voice.disconnect().catch(() => {});
     dm(m.user, `تم إضافتك للبلاك ليست في **${msg.guild.name}**${args[1] ? `\nالسبب: ${args.slice(1).join(' ')}` : ''}`);
     log(msg, 'blacklist', id, args.slice(1).join(' '));
+      require('./moderation')('punish').post(msg.guild, { kind: 'blacklist', mod: msg.author.id, targetId: id, reason: args.slice(1).join(' '), link: msg.url });
   } },
   { name: 'unblacklist', aliases: ['فك-بلاك-ليست', 'فك-بلاك'], category: 'admin', async run({ msg, args, g }) {
     const id = idOf(args[0]); if (!id) throw usage(g, 'unblacklist <@العضو>');
     if (!g.blacklist.list.includes(id)) throw new UserError('العضو مو في البلاك ليست.');
     g.blacklist.list = g.blacklist.list.filter(x => x !== id); db.save();
     const m = await getMember(msg.guild, id); if (m && g.blacklist.role) await m.roles.remove(g.blacklist.role).catch(() => {});
+    require('./moderation')('punish').post(msg.guild, { kind: 'unblacklist', mod: msg.author.id, targetId: id, link: msg.url });
   } },
   { name: 'blexempt', aliases: ['اعفاء-بلاك-ليست'], category: 'admin', async run({ msg, args, g }) {
     const id = idOf(args[0]), r = findRole(msg.guild, args.join(' '));
@@ -1033,7 +1124,8 @@ module.exports = { commands, init };
 
 /* ================= plogs ================= */
 $f.plogs = module => {
-const { AuditLogEvent: AE } = require('discord.js');
+const { AuditLogEvent: AE, EmbedBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
+const AuditName = AE;
 const db = require('./core')('pdb');
 const { card, usage, UserError, findChannel, send } = require('./core')('utils');
 
@@ -1043,15 +1135,23 @@ const TYPES = {
   roleCreate: 'إنشاء رتبة', roleDelete: 'حذف رتبة', roleUpdate: 'تعديل رتبة', roleAdd: 'إعطاء رتبة', roleRemove: 'سحب رتبة',
   guild: 'تعديل السيرفر', invite: 'دعوات السيرفر', msgDelete: 'حذف رسالة', imgDelete: 'حذف صورة', msgEdit: 'تعديل رسالة',
   join: 'دخول عضو', leave: 'خروج عضو', nick: 'تغيير لقب', voiceJoin: 'دخول روم صوتي', voiceLeave: 'خروج من روم صوتي',
-  voiceMove: 'تبديل روم صوتي', voiceMute: 'ميوت صوتي', voiceDeaf: 'كتم/دفن صوتي', voicePull: 'سحب عضو بين الرومات',
+  voiceMove: 'تبديل روم صوتي', voiceMute: 'ميوت صوتي', voiceDeaf: 'كتم/دفن صوتي', voiceSelf: 'مايك/سماعة/بث/كاميرا', other: 'باقي الحركات', savedRoles: 'حفظ رتب اللي يطلعون', voicePull: 'سحب عضو بين الرومات',
 };
 const isImg = a => a.contentType?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(a.name || '');
 
-async function L(guild, type, title, text, media = []) {
+// كل لوق يطلع فيه العضو باسمه ويوزره وصورته، مو منشن بس
+async function L(guild, type, title, text, media = [], user = null) {
   const g = db.guild(guild.id);
   const id = g.logs.types[type] || g.logs.all; if (!id) return;
-  const ch = guild.channels.cache.get(id); if (!ch?.isTextBased()) return;
-  ch.send(card(`### ${title}\n${text}\n-# <t:${Math.floor(Date.now() / 1e3)}:F>`, { media, allow: { parse: [] } })).catch(() => {});
+  const ch = guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null);
+  if (!ch?.isTextBased()) return;
+  const e = new EmbedBuilder().setColor(0x2b2d31).setTitle(title).setDescription(String(text || '-').slice(0, 4000)).setTimestamp();
+  if (user) {
+    const avatar = user.displayAvatarURL({ extension: 'png', size: 128 });
+    e.setAuthor({ name: `${user.globalName || user.username} (@${user.username})`, iconURL: avatar }).setThumbnail(avatar).setFooter({ text: `ID: ${user.id}` });
+  }
+  if (media[0]) e.setImage(media[0]);
+  await ch.send({ embeds: [e], allowedMentions: { parse: [] } }).catch(err => console.error('[plogs]', type, err.message));
 }
 async function who(guild, type, targetId) {
   try {
@@ -1060,7 +1160,7 @@ async function who(guild, type, targetId) {
     return e ? { by: e.executor, reason: e.reason, entry: e } : null;
   } catch { return null; }
 }
-const U = u => u ? `<@${u.id}> (\`${u.id}\`)` : 'غير معروف';
+const U = u => (!u ? 'غير معروف' : `<@${u.id}>${u.username ? ` **${u.globalName || u.username}** (\`${u.username}\`)` : ''} • \`${u.id}\``);
 const permSig = c => JSON.stringify([...c.permissionOverwrites.cache.values()].map(x => [x.id, x.allow.bitfield.toString(), x.deny.bitfield.toString()]).sort());
 
 const commands = [{
@@ -1069,6 +1169,23 @@ const commands = [{
     const [t, c] = args;
     if (t === 'list' || t === 'انواع') {
       await send(msg, '### أنواع اللوقات\n' + Object.entries(TYPES).map(([k, v]) => `\`${k}\` — ${v}`).join('\n')); return { silent: true };
+    }
+    if (t === 'auto' || t === 'تلقائي') {
+      const cat = await msg.guild.channels.create({ name: 'اللوقات', type: ChannelType.GuildCategory,
+        permissionOverwrites: [{ id: msg.guild.id, deny: [PermissionFlagsBits.ViewChannel] }, { id: msg.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks] }] });
+      const rooms = {
+        'لوق-الأعضاء': ['join', 'leave', 'nick', 'roleAdd', 'roleRemove'],
+        'لوق-العقوبات': ['ban', 'unban', 'kick', 'timeout', 'warn', 'automod', 'command'],
+        'لوق-الرسائل': ['msgDelete', 'imgDelete', 'msgEdit'],
+        'لوق-الفويس': ['voiceJoin', 'voiceLeave', 'voiceMove', 'voiceMute', 'voiceDeaf', 'voicePull', 'voiceSelf'],
+        'رتب-محفوظة': ['savedRoles'],
+        'لوق-السيرفر': ['channelCreate', 'channelDelete', 'channelPerms', 'thread', 'roleCreate', 'roleDelete', 'roleUpdate', 'guild', 'invite', 'other'],
+      };
+      for (const [name, types] of Object.entries(rooms)) {
+        const c = await msg.guild.channels.create({ name, type: ChannelType.GuildText, parent: cat.id });
+        for (const k of types) g.logs.types[k] = c.id;
+      }
+      db.save(); await send(msg, 'انشأت رومات اللوقات (مخفية عن الأعضاء).'); return { silent: true };
     }
     if (!t || (t !== 'all' && !TYPES[t])) throw usage(g, 'setlog <النوع|all> <#روم|off>   (setlog list لعرض الأنواع)');
     const ch = findChannel(msg.guild, c);
@@ -1079,84 +1196,96 @@ const commands = [{
   },
 }];
 
+const fetchUser = (client, id) => (id ? client.users.fetch(id).catch(() => null) : null);
+const val = v => (v === undefined || v === null || v === '' ? 'لا يوجد' : String(typeof v === 'object' ? JSON.stringify(v) : v).slice(0, 200));
+
+// كل حركة إدارية في السيرفر تجي من سجل التدقيق مع اسم اللي سواها
+async function onAudit(client, entry, guild) {
+  const by = await fetchUser(client, entry.executorId);
+  const id = entry.targetId, ch = entry.changes || [];
+  const has = k => ch.find(c => c.key === k);
+  const lines = () => ch.map(c => `${c.key}: ${val(c.old)} ← ${val(c.new)}`).join('\n').slice(0, 1500);
+  const foot = [`بواسطة: ${U(by)}`, entry.reason ? `السبب: ${entry.reason}` : ''].filter(Boolean).join('\n');
+  const send = (type, title, body, user = by) => L(guild, type, title, [body, foot].filter(Boolean).join('\n'), [], user);
+  const member = async (type, title, extra = '') => {
+    const u = await fetchUser(client, id);
+    return send(type, title, `العضو: ${U(u || { id })}${extra ? `\n${extra}` : ''}`, u);
+  };
+  const name = has('name')?.new || has('name')?.old || entry.target?.name || '';
+
+  switch (entry.action) {
+    case AE.MemberKick: return member('kick', 'طرد عضو');
+    case AE.MemberBanAdd: return member('ban', 'حظر عضو');
+    case AE.MemberBanRemove: return member('unban', 'فك حظر');
+    case AE.MemberRoleUpdate: {
+      const roles = k => (has(k)?.new || []).map(r => `<@&${r.id}>`).join(' ');
+      if (roles('$add')) await member('roleAdd', 'إعطاء رتبة', `الرتبة: ${roles('$add')}`);
+      if (roles('$remove')) await member('roleRemove', 'سحب رتبة', `الرتبة: ${roles('$remove')}`);
+      return;
+    }
+    case AE.MemberUpdate: {
+      const nick = has('nick'), to = has('communication_disabled_until'), mute = has('mute'), deaf = has('deaf');
+      if (nick) await member('nick', 'تغيير لقب', `قبل: ${val(nick.old)}\nبعد: ${val(nick.new)}`);
+      if (to) await member('timeout', to.new ? 'إعطاء تايم أوت' : 'فك تايم أوت', to.new ? `ينتهي: <t:${Math.floor(Date.parse(to.new) / 1000)}:R>` : '');
+      if (mute) await member('voiceMute', mute.new ? 'ميوت صوتي' : 'فك ميوت صوتي');
+      if (deaf) await member('voiceDeaf', deaf.new ? 'دفن صوتي' : 'فك دفن صوتي');
+      return;
+    }
+    case AE.ChannelCreate: return send('channelCreate', 'إنشاء روم', `الروم: <#${id}> (${name})`);
+    case AE.ChannelDelete: return send('channelDelete', 'حذف روم', `الروم: ${name}`);
+    case AE.ChannelUpdate: return send('channelPerms', 'تعديل روم', `الروم: <#${id}>\n${lines()}`);
+    case AE.ChannelOverwriteCreate:
+    case AE.ChannelOverwriteUpdate:
+    case AE.ChannelOverwriteDelete: return send('channelPerms', 'تعديل صلاحيات روم', `الروم: <#${id}>`);
+    case AE.RoleCreate: return send('roleCreate', 'إنشاء رتبة', `الرتبة: <@&${id}> (${name})`);
+    case AE.RoleDelete: return send('roleDelete', 'حذف رتبة', `الرتبة: ${name}`);
+    case AE.RoleUpdate: return send('roleUpdate', 'تعديل رتبة', `الرتبة: <@&${id}>\n${lines()}`);
+    case AE.GuildUpdate: return send('guild', 'تعديل السيرفر', lines());
+    case AE.InviteCreate: return send('invite', 'إنشاء دعوة', lines());
+    case AE.InviteDelete: return send('invite', 'حذف دعوة', lines());
+    case AE.ThreadCreate: return send('thread', 'إنشاء ثريد', `الثريد: <#${id}> (${name})`);
+    case AE.MessageBulkDelete: return send('msgDelete', 'مسح رسائل بالجملة', `الروم: <#${id}>\nالعدد: ${entry.extra?.count ?? '?'}`);
+    case AE.MemberMove:
+    case AE.MemberDisconnect:
+    case AE.MessageDelete: return;   // لها لوق خاص من الحدث نفسه
+    default: return send('other', `حركة: ${AuditName[entry.action] || entry.action}`, [name && `الاسم: ${name}`, lines()].filter(Boolean).join('\n'));
+  }
+}
+
 function init(client) {
-  client.on('guildBanAdd', async b => { const w = await who(b.guild, AE.MemberBanAdd, b.user.id);
-    L(b.guild, 'ban', 'حظر عضو', `العضو: ${U(b.user)}\nبواسطة: ${U(w?.by)}\nالسبب: ${w?.reason || b.reason || 'بدون'}`); });
-  client.on('guildBanRemove', async b => { const w = await who(b.guild, AE.MemberBanRemove, b.user.id);
-    L(b.guild, 'unban', 'فك حظر', `العضو: ${U(b.user)}\nبواسطة: ${U(w?.by)}\nالسبب: ${w?.reason || 'بدون'}`); });
-  client.on('guildMemberAdd', m => L(m.guild, 'join', 'دخول عضو', `${U(m.user)}\nإنشاء الحساب: <t:${Math.floor(m.user.createdTimestamp / 1e3)}:R>`));
-  client.on('guildMemberRemove', async m => {
-    const w = await who(m.guild, AE.MemberKick, m.id);
-    if (w) L(m.guild, 'kick', 'طرد عضو', `العضو: ${U(m.user)}\nبواسطة: ${U(w.by)}\nالسبب: ${w.reason || 'بدون'}`);
-    else L(m.guild, 'leave', 'خروج عضو', U(m.user));
-  });
-  client.on('guildMemberUpdate', async (o, n) => {
-    if (o.partial) return;
-    if (o.nickname !== n.nickname) L(n.guild, 'nick', 'تغيير لقب', `${U(n.user)}\nقبل: ${o.nickname || 'لا يوجد'}\nبعد: ${n.nickname || 'لا يوجد'}`);
-    if (o.communicationDisabledUntilTimestamp !== n.communicationDisabledUntilTimestamp) {
-      const on = n.communicationDisabledUntilTimestamp > Date.now(), w = await who(n.guild, AE.MemberUpdate, n.id);
-      L(n.guild, 'timeout', on ? 'إعطاء تايم أوت' : 'فك تايم أوت', `العضو: ${U(n.user)}\nبواسطة: ${U(w?.by)}${on ? `\nينتهي: <t:${Math.floor(n.communicationDisabledUntilTimestamp / 1e3)}:R>` : ''}\nالسبب: ${w?.reason || 'بدون'}`);
-    }
-    const add = n.roles.cache.filter(r => !o.roles.cache.has(r.id)), rem = o.roles.cache.filter(r => !n.roles.cache.has(r.id));
-    if (add.size || rem.size) {
-      const w = await who(n.guild, AE.MemberRoleUpdate, n.id);
-      if (add.size) L(n.guild, 'roleAdd', 'إعطاء رتبة', `العضو: ${U(n.user)}\nالرتبة: ${add.map(r => `<@&${r.id}>`).join(' ')}\nبواسطة: ${U(w?.by)}`);
-      if (rem.size) L(n.guild, 'roleRemove', 'سحب رتبة', `العضو: ${U(n.user)}\nالرتبة: ${rem.map(r => `<@&${r.id}>`).join(' ')}\nبواسطة: ${U(w?.by)}`);
-    }
-  });
-  client.on('channelCreate', async c => { if (!c.guild) return; const w = await who(c.guild, AE.ChannelCreate, c.id);
-    L(c.guild, 'channelCreate', 'إنشاء روم', `الروم: <#${c.id}> (${c.name})\nبواسطة: ${U(w?.by)}`); });
-  client.on('channelDelete', async c => { if (!c.guild) return; const w = await who(c.guild, AE.ChannelDelete, c.id);
-    L(c.guild, 'channelDelete', 'حذف روم', `الروم: ${c.name}\nبواسطة: ${U(w?.by)}`); });
-  client.on('channelUpdate', async (o, n) => {
-    if (!n.guild || permSig(o) === permSig(n)) return;
-    const w = await who(n.guild, AE.ChannelOverwriteUpdate, null);
-    L(n.guild, 'channelPerms', 'تعديل صلاحيات روم', `الروم: <#${n.id}>\nبواسطة: ${U(w?.by)}`);
-  });
-  client.on('threadCreate', t => t.guild && L(t.guild, 'thread', 'إنشاء ثريد', `الثريد: <#${t.id}> (${t.name})\nبواسطة: <@${t.ownerId}>`));
-  client.on('roleCreate', async r => { const w = await who(r.guild, AE.RoleCreate, r.id); L(r.guild, 'roleCreate', 'إنشاء رتبة', `الرتبة: <@&${r.id}> (${r.name})\nبواسطة: ${U(w?.by)}`); });
-  client.on('roleDelete', async r => { const w = await who(r.guild, AE.RoleDelete, r.id); L(r.guild, 'roleDelete', 'حذف رتبة', `الرتبة: ${r.name}\nبواسطة: ${U(w?.by)}`); });
-  client.on('roleUpdate', async (o, n) => {
-    const d = []; if (o.name !== n.name) d.push(`الاسم: ${o.name} ← ${n.name}`);
-    if (o.color !== n.color) d.push(`اللون: #${o.color.toString(16)} ← #${n.color.toString(16)}`);
-    if (o.permissions.bitfield !== n.permissions.bitfield) d.push('تم تعديل الصلاحيات');
-    if (!d.length) return; const w = await who(n.guild, AE.RoleUpdate, n.id);
-    L(n.guild, 'roleUpdate', 'تعديل رتبة', `الرتبة: <@&${n.id}>\n${d.join('\n')}\nبواسطة: ${U(w?.by)}`);
-  });
-  client.on('guildUpdate', async (o, n) => {
-    const d = []; if (o.name !== n.name) d.push(`الاسم: ${o.name} ← ${n.name}`); if (o.icon !== n.icon) d.push('تغيير الصورة');
-    if (o.vanityURLCode !== n.vanityURLCode) d.push('تغيير الرابط المخصص'); if (!d.length) d.push('تعديل إعدادات');
-    const w = await who(n, AE.GuildUpdate, null); L(n, 'guild', 'تعديل السيرفر', `${d.join('\n')}\nبواسطة: ${U(w?.by)}`);
-  });
-  client.on('inviteCreate', i => i.guild && L(i.guild, 'invite', 'إنشاء دعوة', `الكود: \`${i.code}\`\nبواسطة: ${U(i.inviter)}\nالروم: <#${i.channel?.id}>`));
-  client.on('inviteDelete', i => i.guild && L(i.guild, 'invite', 'حذف دعوة', `الكود: \`${i.code}\``));
+  client.on('guildAuditLogEntryCreate', (entry, guild) => onAudit(client, entry, guild).catch(e => console.error('[audit]', e.message)));
+  client.on('guildMemberAdd', m => L(m.guild, 'join', 'دخول عضو', `${U(m.user)}\nإنشاء الحساب: <t:${Math.floor(m.user.createdTimestamp / 1e3)}:R>\nعدد الأعضاء: ${m.guild.memberCount}`, [], m.user));
+  client.on('guildMemberRemove', m => m.user && L(m.guild, 'leave', 'خروج عضو', U(m.user), [], m.user));
   client.on('messageDelete', m => {
     if (!m.guild || m.author?.bot) return;
     const imgs = m.attachments ? [...m.attachments.values()].filter(isImg) : [];
-    const head = `الكاتب: ${m.author ? U(m.author) : 'غير معروف'}\nالروم: <#${m.channelId}>`;
-    if (m.content || !imgs.length) L(m.guild, 'msgDelete', 'حذف رسالة', `${head}\n\n${m.content || '*(غير محفوظة)*'}`);
-    if (imgs.length) L(m.guild, 'imgDelete', 'حذف صورة', head, imgs.map(a => a.proxyURL || a.url));
+    const head = `الكاتب: ${m.author ? U(m.author) : 'غير معروف (رسالة قديمة)'}\nالروم: <#${m.channelId}>`;
+    if (m.content || !imgs.length) L(m.guild, 'msgDelete', 'حذف رسالة', `${head}\n\n${m.content || '*(غير محفوظة)*'}`, [], m.author);
+    if (imgs.length) L(m.guild, 'imgDelete', 'حذف صورة', head, imgs.map(a => a.proxyURL || a.url), m.author);
   });
   client.on('messageUpdate', (o, n) => {
-    if (!n.guild || n.author?.bot || o.partial || o.content === n.content) return;
-    L(n.guild, 'msgEdit', 'تعديل رسالة', `الكاتب: ${U(n.author)}\nالروم: <#${n.channelId}>\n[الذهاب للرسالة](${n.url})\n\n**قبل:** ${o.content || '-'}\n**بعد:** ${n.content || '-'}`);
+    if (!n.guild || !n.author || n.author.bot || o.content === n.content || (o.partial && !n.editedTimestamp)) return;
+    L(n.guild, 'msgEdit', 'تعديل رسالة', `الكاتب: ${U(n.author)}\nالروم: <#${n.channelId}>\n[الذهاب للرسالة](${n.url})\n\n**قبل:** ${o.content || '(غير محفوظة)'}\n**بعد:** ${n.content || '-'}`, [], n.author);
   });
   client.on('voiceStateUpdate', async (o, n) => {
-    const m = n.member, g = n.guild; if (!m) return;
-    if (!o.channelId && n.channelId) L(g, 'voiceJoin', 'دخول روم صوتي', `${U(m.user)}\nالروم: <#${n.channelId}>`);
-    else if (o.channelId && !n.channelId) L(g, 'voiceLeave', 'خروج من روم صوتي', `${U(m.user)}\nالروم: <#${o.channelId}>`);
-    else if (o.channelId !== n.channelId) {
+    const g = n.guild, m = n.member || o.member || await g.members.fetch(n.id).catch(() => null); if (!m) return;
+    const log = (type, title, body) => L(g, type, title, `${U(m.user)}\n${body}`, [], m.user);
+    if (!o.channelId && n.channelId) return log('voiceJoin', 'دخول روم صوتي', `الروم: <#${n.channelId}>`);
+    if (o.channelId && !n.channelId) return log('voiceLeave', 'خروج من روم صوتي', `الروم: <#${o.channelId}>`);
+    if (o.channelId !== n.channelId) {
       const w = await who(g, AE.MemberMove, null);
-      if (w && w.by.id !== m.id) L(g, 'voicePull', 'سحب عضو بين الرومات', `العضو: ${U(m.user)}\nمن <#${o.channelId}> إلى <#${n.channelId}>\nبواسطة: ${U(w.by)}`);
-      else L(g, 'voiceMove', 'تبديل روم صوتي', `${U(m.user)}\nمن <#${o.channelId}> إلى <#${n.channelId}>`);
+      if (w && w.by.id !== m.id) return log('voicePull', 'سحب عضو بين الرومات', `من <#${o.channelId}> إلى <#${n.channelId}>\nبواسطة: ${U(w.by)}`);
+      return log('voiceMove', 'تبديل روم صوتي', `من <#${o.channelId}> إلى <#${n.channelId}>`);
     }
-    if (o.serverMute !== n.serverMute) L(g, 'voiceMute', n.serverMute ? 'ميوت صوتي' : 'فك ميوت صوتي', U(m.user));
-    if (o.serverDeaf !== n.serverDeaf) L(g, 'voiceDeaf', n.serverDeaf ? 'دفن صوتي' : 'فك دفن صوتي', U(m.user));
+    const flags = [['selfMute', 'قفل المايك', 'فتح المايك'], ['selfDeaf', 'قفل السماعة', 'فتح السماعة'], ['streaming', 'بدأ بث', 'وقف البث'], ['selfVideo', 'فتح الكاميرا', 'قفل الكاميرا']];
+    for (const [key, on, off] of flags) if (o[key] !== n[key]) await log('voiceSelf', n[key] ? on : off, `الروم: <#${n.channelId}>`);
   });
-  client.on('cmdUsed', e => L(e.guild, 'command', 'استخدام أمر إشراف', `المستخدم: ${U(e.user)}\nالأمر: \`${e.cmd}\`\nالروم: <#${e.channel.id}>\n${e.args ? `المدخلات: ${e.args.slice(0, 300)}` : ''}`));
-  client.on('modAction', e => {
-    if (e.type === 'warn') L(e.guild, 'warn', 'تحذير', `العضو: <@${e.targetId}>\nبواسطة: <@${e.modId}>\nالسبب: ${e.reason}`);
-    if (e.type === 'automod') L(e.guild, 'automod', 'مخالفة الحماية', `العضو: <@${e.targetId}>\nالسبب: ${e.reason}`);
+  client.on('cmdUsed', e => L(e.guild, 'command', 'استخدام أمر إشراف', `المستخدم: ${U(e.user)}\nالأمر: \`${e.cmd}\`\nالروم: <#${e.channel.id}>\n${e.args ? `المدخلات: ${e.args.slice(0, 300)}` : ''}`, [], e.user));
+  client.on('modAction', async e => {
+    const [u, mod] = await Promise.all([fetchUser(client, e.targetId), fetchUser(client, e.modId)]);
+    const target = `العضو: ${U(u || { id: e.targetId })}`;
+    if (e.type === 'warn') L(e.guild, 'warn', 'تحذير', `${target}\nبواسطة: ${U(mod)}\nالسبب: ${e.reason}`, [], u);
+    if (e.type === 'automod') L(e.guild, 'automod', 'مخالفة الحماية', `${target}\nالسبب: ${e.reason}`, [], u);
   });
 }
 module.exports = { commands, init, TYPES };

@@ -1,4 +1,4 @@
-// system: host, backup, status, dashboard, psystem, pdashboard, mount
+// system: backup, status, dashboard, psystem, pdashboard, mount
 // الاستخدام: require('./system')('اسم القسم')
 const $c = {}, $f = {};
 function $load(n) {
@@ -6,333 +6,6 @@ function $load(n) {
   return $c[n].exports;
 }
 module.exports = $load;
-
-/* ================= host ================= */
-$f.host = module => {
-const fs = require('fs');
-const path = require('path');
-const { fork, spawn } = require('child_process');
-const AdmZip = require('adm-zip');
-const { ActionRowBuilder, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const ui = require('./core')('ui');
-const events = require('./core')('events');
-const { E } = require('./core')('icons');
-const { isOwner } = require('./core')('owner');
-const { BRAND } = require('./core')('config');
-
-const ROOT = path.join(__dirname, '..');
-const BOTS = path.join(ROOT, 'bots');
-const STATE = path.join(ROOT, 'hosted.json');
-const PRELOAD = path.join(__dirname, 'hostPreload.js');
-fs.mkdirSync(BOTS, { recursive: true });
-
-let state = {};
-try { state = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
-const save = () => { fs.writeFileSync(STATE, JSON.stringify(state, null, 1), { mode: 0o600 }); events.emit('change', 'hosted'); };
-const procs = new Map();
-const sessions = new Map();
-
-/* ---------- ملفات ---------- */
-const folders = () => fs.readdirSync(BOTS, { withFileTypes: true }).filter(d => d.isDirectory() && /^[\w-]+$/.test(d.name)).map(d => d.name);
-
-function entries(name) {
-  const base = path.join(BOTS, name), out = [];
-  (function walk(d, depth) {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.name.startsWith('.') || e.name === 'node_modules') continue;
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) { if (depth < 2) walk(p, depth + 1); }
-      else if (/\.(js|mjs|cjs|py)$/.test(e.name)) out.push(path.relative(base, p).split(path.sep).join('/'));
-    }
-  })(base, 0);
-  const pref = ['index.js', 'main.js', 'bot.js', 'app.js', 'src/index.js'];
-  const rank = f => { const k = pref.indexOf(f); return k < 0 ? 99 : k; };
-  return out.sort((a, b) => rank(a) - rank(b) || a.split('/').length - b.split('/').length || a.localeCompare(b)).slice(0, 25);
-}
-
-function extract(buf, name) {
-  const zip = new AdmZip(buf);
-  const list = zip.getEntries().filter(e => !e.isDirectory && !e.entryName.includes('__MACOSX') && !/(^|\/)\.DS_Store$/.test(e.entryName));
-  const total = list.reduce((s, e) => s + e.header.size, 0);
-  if (total > 300 * 1024 * 1024) throw new Error('الملف كبير بعد الفك (أكثر من 300MB)');
-  const names = list.map(e => e.entryName.replace(/\\/g, '/'));
-  const first = names[0]?.split('/')[0];
-  const strip = names.length && names.every(n => n.includes('/') && n.split('/')[0] === first) ? first + '/' : '';
-  const dir = path.join(BOTS, name);
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
-  for (const e of list) {
-    let rel = e.entryName.replace(/\\/g, '/'); if (strip) rel = rel.slice(strip.length);
-    const target = path.resolve(dir, rel);
-    if (!target.startsWith(dir + path.sep)) continue; // حماية zip-slip
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, e.getData());
-  }
-  return list.length;
-}
-
-/* ---------- التشغيل ---------- */
-const sh = (cmd, args, cwd, ms = 300000) => new Promise(res => {
-  const p = spawn(cmd, args, { cwd, env: { PATH: process.env.PATH, HOME: process.env.HOME || ROOT } });
-  let out = ''; p.stdout.on('data', d => (out += d)); p.stderr.on('data', d => (out += d));
-  const t = setTimeout(() => p.kill('SIGKILL'), ms);
-  p.on('close', code => { clearTimeout(t); res({ code, out: out.slice(-1200) }); });
-  p.on('error', e => { clearTimeout(t); res({ code: -1, out: e.message }); });
-});
-
-async function whoami(token) {
-  const r = await fetch('https://discord.com/api/v10/users/@me', { headers: { Authorization: `Bot ${token}` } });
-  if (!r.ok) throw new Error('التوكن غير صحيح.');
-  const u = await r.json();
-  return { id: u.id, tag: u.username };
-}
-
-function patchFiles(dir, token) {
-  const cfg = path.join(dir, 'config.json');
-  if (fs.existsSync(cfg)) {
-    try {
-      const j = JSON.parse(fs.readFileSync(cfg, 'utf8')); let ch = false;
-      for (const k of Object.keys(j)) if (/^(bot_?)?token$/i.test(k) && typeof j[k] === 'string') { j[k] = token; ch = true; }
-      if (ch) fs.writeFileSync(cfg, JSON.stringify(j, null, 2));
-    } catch {}
-  }
-  const envf = path.join(dir, '.env');
-  if (fs.existsSync(envf)) {
-    const t = fs.readFileSync(envf, 'utf8');
-    if (/^(TOKEN|DISCORD_TOKEN|BOT_TOKEN)=/m.test(t)) fs.writeFileSync(envf, t.replace(/^(TOKEN|DISCORD_TOKEN|BOT_TOKEN)=.*$/gm, '$1=' + token));
-  }
-}
-
-const isRunning = n => { const r = procs.get(n); return !!r && !r.exited; };
-const running = () => [...procs.values()].filter(r => !r.exited).map(r => ({ name: r.name, tag: state[r.name]?.tag || r.name }));
-
-// كل بوت مستضاف ياخذ بورت خاص (يبدأ من PORT+1) عشان ما يتعارض مع Teem Leo
-function nextPort() {
-  const used = new Set([...procs.values()].filter(r => !r.exited).map(r => r.port));
-  let p = (parseInt(process.env.PORT) || 3000) + 1;
-  while (used.has(p)) p++;
-  return p;
-}
-
-async function start(name, entry, token, { install = true, restarts = 0 } = {}) {
-  const dir = path.join(BOTS, name), abs = path.resolve(dir, entry);
-  if (!fs.existsSync(dir)) throw new Error('المجلد غير موجود');
-  if (!abs.startsWith(dir + path.sep) || !fs.existsSync(abs)) throw new Error('الملف غير موجود');
-  if (token === process.env.TOKEN) throw new Error('هذا توكن Teem Leo نفسه.');
-  if (isRunning(name)) await stop(name);
-
-  const nm = path.join(dir, 'node_modules');
-  if (!fs.existsSync(nm)) {
-    if (fs.existsSync(path.join(dir, 'package.json'))) {
-      if (install) {
-        const r = await sh('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], dir);
-        if (r.code !== 0) throw new Error('فشل npm install:\n' + r.out);
-      }
-    } else if (fs.existsSync(path.join(ROOT, 'node_modules'))) {
-      try { fs.symlinkSync(path.join(ROOT, 'node_modules'), nm, 'junction'); } catch {}
-    }
-  }
-  patchFiles(dir, token);
-
-  const port = nextPort();
-  const env = { PORT: String(port), PATH: process.env.PATH, HOME: process.env.HOME || dir, NODE_ENV: 'production', TOKEN: token, DISCORD_TOKEN: token, BOT_TOKEN: token, token, HOST_PRESENCE: JSON.stringify(state[name]?.presence || null) };
-  Object.keys(env).forEach(k => env[k] === undefined && delete env[k]);
-  const py = abs.endsWith('.py');
-  const child = py ? spawn('python3', [abs], { cwd: dir, env }) : fork(abs, [], { cwd: dir, env, silent: true, execArgv: ['--require', PRELOAD] });
-
-  const old = procs.get(name);
-  const rec = { name, entry, child, log: old ? old.log.slice(-50) : [], startedAt: Date.now(), port, exited: false, stopping: false, restarts };
-  const push = d => { for (const l of String(d).split('\n')) if (l.trim()) { rec.log.push(l.replaceAll(token, '***').slice(0, 400)); if (rec.log.length > 200) rec.log.shift(); } };
-  child.stdout?.on('data', push); child.stderr?.on('data', push);
-  child.on('error', e => push('[error] ' + e.message));
-  child.on('exit', (code, sig) => {
-    rec.exited = true; push(`[exit ${code ?? sig}]`);
-    if (!rec.stopping && state[name]?.running && restarts < 5) {
-      const next = Date.now() - rec.startedAt > 600000 ? 0 : restarts + 1;
-      setTimeout(() => { if (state[name]?.running && !isRunning(name)) start(name, entry, token, { install: false, restarts: next }).catch(() => {}); }, 5000);
-    }
-  });
-  procs.set(name, rec);
-  state[name] = { ...(state[name] || {}), token, entry, running: true };
-  save();
-  return rec;
-}
-
-async function stop(name) {
-  const rec = procs.get(name);
-  if (state[name]) { state[name].running = false; save(); }
-  if (!rec || rec.exited) return;
-  rec.stopping = true;
-  await new Promise(res => {
-    rec.child.once('exit', res);
-    rec.child.kill('SIGTERM');
-    setTimeout(() => { if (!rec.exited) rec.child.kill('SIGKILL'); res(); }, 5000);
-  });
-}
-
-function autostart() {
-  for (const [name, s] of Object.entries(state)) {
-    if (name.startsWith('_') || !s.running) continue;
-    start(name, s.entry, s.token).catch(e => console.error('[host] autostart', name, e.message));
-  }
-}
-
-/* ---------- الحالة (Presence) ---------- */
-function setPresence(name, p) {
-  state[name] = { ...(state[name] || {}), presence: p }; save();
-  const rec = procs.get(name);
-  if (rec && !rec.exited && rec.child.connected) rec.child.send({ type: 'presence', data: p });
-}
-const getTeem = () => state._teem || null;
-const setTeem = p => { state._teem = p; save(); };
-
-/* ---------- واجهات ---------- */
-const deny = i => i.reply(ui.msg(ui.box({ body: `${E('cross')} هذا الأمر لمالك البوت فقط.` }), { eph: true }));
-const note = (t, good = true) => ui.msg(ui.box({ body: `${E(good ? 'check' : 'cross')} ${t}` }));
-const selectRow = (id, ph, options) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(options));
-
-async function panel(i) {
-  if (!isOwner(i.user)) return deny(i);
-  const c = ui.box({
-    title: `${E('shield')} Bot Hosting`,
-    body: `شغّل بوت جديد على نفس استضافة ${BRAND}.\nاضغط **فعل البوت**، اختر المجلد ثم الملف، وبعدها حط التوكن.\n\nالبوتات المتوفرة: **${folders().length}** • الشغّالة: **${running().length}**`,
-    rows: [ui.row(ui.btn('h:go', 'فعل البوت', 'plus'))], footer: BRAND,
-  });
-  return i.reply(ui.msg(c));
-}
-
-function controls(name) {
-  return ui.row(ui.btn(`h:stop:${name}`, 'إيقاف', 'cross'), ui.btn(`h:restart:${name}`, 'إعادة تشغيل', 'link'), ui.btn(`h:logs:${name}`, 'السجل', 'list'));
-}
-
-async function handle(i) {
-  if (!isOwner(i.user)) return deny(i);
-  const [, kind, arg] = i.customId.split(':');
-
-  if (kind === 'go') {
-    const fs_ = folders();
-    if (!fs_.length) return i.reply(ui.msg(ui.box({ body: `${E('cross')} ما فيه بوتات داخل \`bots/\`.\nارفع zip بالأمر \`/host upload\` أو حط مجلد البوت يدوياً.` }), { eph: true }));
-    const opts = fs_.slice(0, 25).map(n => ({ label: n, value: n, description: isRunning(n) ? 'شغّال الحين' : `${entries(n).length} ملفات قابلة للتشغيل` }));
-    return i.reply(ui.msg(ui.box({ title: '1) اختر مجلد البوت', rows: [selectRow('h:folder', 'اختر المجلد', opts)] }), { eph: true }));
-  }
-
-  if (kind === 'folder' && i.isStringSelectMenu()) {
-    const name = i.values[0], list = entries(name);
-    if (!list.length) return i.update(note('ما لقيت ملفات js/py داخل هذا المجلد.', false));
-    sessions.set(i.user.id, { folder: name });
-    const opts = list.map((f, n) => ({ label: f.slice(-100), value: f, ...(n === 0 ? { description: 'مقترح' } : {}) }));
-    return i.update(ui.msg(ui.box({ title: '2) اختر الملف اللي يشغّله البوت', body: `المجلد: **${name}**`, rows: [selectRow('h:file', 'اختر الملف', opts)] })));
-  }
-
-  if (kind === 'file' && i.isStringSelectMenu()) {
-    const s = sessions.get(i.user.id); if (!s) return i.update(note('انتهت الجلسة، اضغط فعل البوت من جديد.', false));
-    s.file = i.values[0];
-    const m = new ModalBuilder().setCustomId('h:token').setTitle('توكن البوت').addComponents(
-      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('t').setLabel('Bot Token').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(50)),
-    );
-    return i.showModal(m);
-  }
-
-  if (kind === 'token' && i.isModalSubmit()) {
-    const s = sessions.get(i.user.id);
-    if (!s?.file) return i.reply(ui.msg(note('انتهت الجلسة، اضغط فعل البوت من جديد.', false).components[0], { eph: true }));
-    const token = i.fields.getTextInputValue('t').trim();
-    await i.reply(ui.msg(ui.box({ body: `${E('clear')} جاري التحقق من التوكن وتشغيل **${s.folder}** (${s.file})...\nأول تشغيل ممكن ياخذ دقيقة بسبب تثبيت الحزم.` }), { eph: true }));
-    try {
-      const me = await whoami(token);
-      state[s.folder] = { ...(state[s.folder] || {}), tag: me.tag, botId: me.id }; // يحفظ قبل التشغيل
-      await start(s.folder, s.file, token);
-      sessions.delete(i.user.id);
-      return i.editReply(ui.msg(ui.box({
-        title: `${E('check')} تم تشغيل البوت`,
-        body: `**${me.tag}** (\`${me.id}\`)\nالمجلد: \`${s.folder}\`\nالملف: \`${s.file}\`\n\nتحكم بحالته من \`/حالة\`.`,
-        rows: [controls(s.folder)], footer: BRAND,
-      })));
-    } catch (e) {
-      return i.editReply(ui.msg(ui.box({ body: `${E('cross')} ${String(e.message).slice(0, 1500)}` })));
-    }
-  }
-
-  if (kind === 'stop') { await stop(arg); return i.update(note(`تم إيقاف **${arg}**.`)); }
-  if (kind === 'restart') {
-    const s = state[arg]; if (!s) return i.update(note('ما لقيت بيانات هذا البوت.', false));
-    await i.update(note(`جاري إعادة تشغيل **${arg}**...`));
-    try { await start(arg, s.entry, s.token, { install: false }); return i.editReply(ui.msg(ui.box({ body: `${E('check')} تمت إعادة التشغيل.`, rows: [controls(arg)] }))); }
-    catch (e) { return i.editReply(note(String(e.message).slice(0, 1500), false)); }
-  }
-  if (kind === 'logs') {
-    const rec = procs.get(arg);
-    const t = rec?.log.slice(-25).join('\n') || 'لا يوجد سجل.';
-    return i.reply(ui.msg(ui.box({ title: `سجل ${arg}`, body: '```\n' + t.slice(-3300).replaceAll('```', "'''") + '\n```' }), { eph: true }));
-  }
-}
-
-/* ---------- /host ---------- */
-async function command(i) {
-  if (!isOwner(i.user)) return deny(i);
-  const sub = i.options.getSubcommand();
-  const reply = (t, good = true) => i.reply(ui.msg(ui.box({ body: `${E(good ? 'check' : 'cross')} ${t}` }), { eph: true }));
-
-  if (sub === 'upload') {
-    const att = i.options.getAttachment('file');
-    if (!/\.zip$/i.test(att.name)) return reply('لازم ملف zip.', false);
-    const name = (i.options.getString('name') || att.name.replace(/\.zip$/i, '')).toLowerCase().replace(/[^\w-]/g, '-').slice(0, 40);
-    await i.deferReply({ flags: ui.EPH });
-    try {
-      const buf = Buffer.from(await (await fetch(att.url)).arrayBuffer());
-      const n = extract(buf, name);
-      events.emit('change', 'bots');
-      return i.editReply(`${E('check')} تم رفع **${name}** (${n} ملف). الحين استخدم \`/تشغيل\`.`);
-    } catch (e) { return i.editReply(`${E('cross')} ${e.message}`); }
-  }
-  if (sub === 'list') {
-    const t = folders().map(n => `${isRunning(n) ? E('live') : E('list')} **${n}**${state[n]?.tag ? ` — ${state[n].tag}` : ''} • ${isRunning(n) ? 'شغّال' : 'متوقف'}`).join('\n') || 'ما فيه بوتات.';
-    return i.reply(ui.msg(ui.box({ title: 'Hosted bots', body: t, footer: BRAND }), { eph: true }));
-  }
-  const name = i.options.getString('name');
-  if (!folders().includes(name)) return reply('ما لقيت هذا البوت.', false);
-  if (sub === 'stop') { await stop(name); return reply(`تم إيقاف **${name}**.`); }
-  if (sub === 'restart') {
-    const s = state[name]; if (!s?.token) return reply('شغّله أول مرة من `/تشغيل`.', false);
-    await i.deferReply({ flags: ui.EPH });
-    try { await start(name, s.entry, s.token, { install: false }); return i.editReply(`${E('check')} تمت إعادة التشغيل.`); }
-    catch (e) { return i.editReply(`${E('cross')} ${String(e.message).slice(0, 1500)}`); }
-  }
-  if (sub === 'logs') {
-    const t = procs.get(name)?.log.slice(-25).join('\n') || 'لا يوجد سجل.';
-    return i.reply(ui.msg(ui.box({ title: `سجل ${name}`, body: '```\n' + t.slice(-3300).replaceAll('```', "'''") + '\n```' }), { eph: true }));
-  }
-  if (sub === 'remove') {
-    await stop(name); delete state[name]; save();
-    fs.rmSync(path.join(BOTS, name), { recursive: true, force: true });
-    return reply(`تم حذف **${name}** نهائياً.`);
-  }
-}
-
-async function autocomplete(i) {
-  if (!isOwner(i.user)) return i.respond([]);
-  const q = i.options.getFocused().toLowerCase();
-  return i.respond(folders().filter(n => n.includes(q)).slice(0, 25).map(n => ({ name: n, value: n })));
-}
-
-function list() {
-  return folders().map(n => ({ name: n, tag: state[n]?.tag || null, entry: state[n]?.entry || null, running: isRunning(n), startedAt: procs.get(n)?.startedAt || null, presence: state[n]?.presence || null }));
-}
-const logsOf = n => (procs.get(n)?.log || []).slice(-100);
-async function restartSaved(name) {
-  const s = state[name]; if (!s?.token) throw new Error('شغّله أول مرة من /تشغيل');
-  await start(name, s.entry, s.token, { install: false });
-}
-
-async function stopAll() { for (const n of [...procs.keys()]) await stop(n); }
-function reload() {
-  let s = {}; try { s = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
-  for (const k of Object.keys(state)) delete state[k];
-  Object.assign(state, s);
-}
-
-module.exports = { list, logsOf, restartSaved, stop, stopAll, reload, panel, handle, command, autocomplete, autostart, running, setPresence, getTeem, setTeem };
-};
 
 /* ================= backup ================= */
 $f.backup = module => {
@@ -344,7 +17,6 @@ const AdmZip = require('adm-zip');
 const { AttachmentBuilder } = require('discord.js');
 const events = require('./core')('events');
 const db = require('./core')('db');
-const host = $load('host');
 const status = $load('status');
 const ui = require('./core')('ui');
 const { E } = require('./core')('icons');
@@ -354,10 +26,9 @@ const eco = require('./economy')('eco');
 
 const ROOT = path.join(__dirname, '..');
 const BACKUPS = path.join(ROOT, 'backups');
-const BOTS = path.join(ROOT, 'bots');
-const HOSTED = path.join(ROOT, 'hosted.json');
+const STATUS = path.join(ROOT, 'status.json');
 const LAST = path.join(BACKUPS, '.last.json');
-const TARGET = process.env.BACKUP_USER_ID || '1345715711095472280';
+const TARGET = '1345715711095472280';
 const LIMIT = 24 * 1024 * 1024;
 fs.mkdirSync(BACKUPS, { recursive: true });
 
@@ -369,26 +40,7 @@ try { last = JSON.parse(fs.readFileSync(LAST, 'utf8')); } catch {}
 const NOISE = new Set(['lastId', 'seen', 'liveId', 'init', 'err', 'state', 'meta', 'remaining', 'lastTick', 'running']);
 let lastError = null;
 const h = x => crypto.createHash('sha1').update(JSON.stringify(x, (k, v) => (NOISE.has(k) ? undefined : v))).digest('hex');
-const LABELS = { voice: 'الرومات المؤقتة', logs: 'اللوقات', social: 'السوشل', apply: 'التقديمات', settings: 'الإعدادات', reports: 'البلاغات', sticky: 'تعليمات الرومات', map: 'الخريطة' };
-
-function hostedState() { try { return JSON.parse(fs.readFileSync(HOSTED, 'utf8')); } catch { return {}; } }
-
-function walkBots() {
-  const out = [];
-  if (!fs.existsSync(BOTS)) return out;
-  (function w(d) {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.name === 'node_modules' || e.name === '.git') continue;
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) w(p);
-      else if (e.isFile()) {
-        const rel = path.relative(BOTS, p).split(path.sep).join('/');
-        if (rel.includes('/')) out.push({ abs: p, rel, size: fs.statSync(p).size });
-      }
-    }
-  })(BOTS);
-  return out;
-}
+const LABELS = { voice: 'الرومات المؤقتة', logs: 'اللوقات', social: 'السوشل', apply: 'التقديمات', settings: 'الإعدادات', economy: 'النقاط', police: 'الإدارة والحماية', status: 'حالة البوت', reports: 'البلاغات', sticky: 'تعليمات الرومات', map: 'الخريطة' };
 
 function sections() {
   const out = {};
@@ -398,10 +50,9 @@ function sections() {
       else out[`${gid}:${k}`] = h(g[k]);
     }
   }
-  for (const [n, v] of Object.entries(hostedState())) out[`hosted:${n}`] = h(v);
-  const byBot = {};
-  for (const f of walkBots()) (byBot[f.rel.split('/')[0]] ||= []).push(f.rel + ':' + f.size);
-  for (const [n, list] of Object.entries(byBot)) out[`files:${n}`] = h(list.sort());
+  out['all:economy'] = h(eco.all());
+  out['all:police'] = h(require('./core')('pdb').all());
+  try { out['all:status'] = h(fs.readFileSync(STATUS, 'utf8')); } catch { /* ما انحفظت حالة */ }
   return out;
 }
 
@@ -410,22 +61,19 @@ function describe(prev, cur) {
   const names = new Set();
   for (const k of keys) {
     if (prev[k] === cur[k]) continue;
-    if (k.startsWith('hosted:')) names.add(k === 'hosted:_teem' ? 'حالة Teem Leo' : `بوت مستضاف: ${k.slice(7)}`);
-    else if (k.startsWith('files:')) names.add(`ملفات البوت: ${k.slice(6)}`);
-    else names.add(LABELS[k.split(':')[1]] || k.split(':')[1]);
+    names.add(LABELS[k.split(':')[1]] || k.split(':')[1]);
   }
   return [...names];
 }
 
 /* ---------- بناء الملف ---------- */
-function buildZip(reason, light) {
+function buildZip(reason) {
   const zip = new AdmZip();
-  zip.addFile('manifest.json', Buffer.from(JSON.stringify({ type: 'teemleo-backup', version: 1, createdAt: new Date().toISOString(), reason, hasBots: !light }, null, 1)));
+  zip.addFile('manifest.json', Buffer.from(JSON.stringify({ type: 'teemleo-backup', version: 1, createdAt: new Date().toISOString(), reason }, null, 1)));
   zip.addFile('data.json', Buffer.from(JSON.stringify(db.all(), null, 1)));
   zip.addFile('economy.json', Buffer.from(JSON.stringify(eco.all())));
   try { const pdb = require('./core')('pdb'); zip.addFile('police.json', Buffer.from(JSON.stringify(pdb.all()))); } catch { /* Police اختياري */ }
-  zip.addFile('hosted.json', Buffer.from(fs.existsSync(HOSTED) ? fs.readFileSync(HOSTED) : '{}'));
-  if (!light) for (const f of walkBots()) zip.addFile('bots/' + f.rel, fs.readFileSync(f.abs));
+  if (fs.existsSync(STATUS)) zip.addLocalFile(STATUS);
   return zip.toBuffer();
 }
 const stamp = () => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -444,10 +92,8 @@ async function run(force, reasonText) {
     const changed = describe(last.sections || {}, sec);
     const reason = reasonText || (last.hash ? changed.join('، ') || 'تغيير' : 'أول نسخة');
 
-    const total = walkBots().reduce((s, f) => s + f.size, 0);
-    let light = total > 100 * 1024 * 1024;
-    let buf = buildZip(reason, light);
-    if (!light && buf.length > LIMIT) { buf = buildZip(reason, true); light = true; }
+    const buf = buildZip(reason);
+    if (buf.length > LIMIT) throw new Error('النسخة أكبر من حد ديسكورد');
 
     const name = `teemleo-backup-${stamp()}.zip`;
     fs.writeFileSync(path.join(BACKUPS, name), buf);
@@ -458,21 +104,13 @@ async function run(force, reasonText) {
       '**نسخة احتياطية جديدة**',
       `**التغيير:** ${reason}`,
       `**الحجم:** ${(buf.length / 1048576).toFixed(2)}MB`,
-      light ? 'ملفات البوتات المستضافة كبيرة، النسخة فيها الإعدادات وبيانات البوتات فقط بدون ملفاتها.' : '',
       'للاسترجاع: استخدم `/restore` وارفق هذا الملف.',
-      '-# الملف فيه توكنات البوتات المستضافة، لا تشاركه مع أحد.',
+      '-# الملف فيه بيانات السيرفر، لا تشاركه مع أحد.',
     ].filter(Boolean).join('\n');
     const payload = { content: text, files: [new AttachmentBuilder(buf, { name })] };
     let sent = false; lastError = null;
-    // إذا فيه روم محدد ما نرسل شي في الخاص
-    if (!process.env.BACKUP_CHANNEL_ID) {
-      try { const user = await client.users.fetch(TARGET); await user.send(payload); sent = true; }
-      catch (e) { lastError = `الخاص: ${e.message}`; }
-    }
-    if (!sent && process.env.BACKUP_CHANNEL_ID) {
-      try { const ch = await client.channels.fetch(process.env.BACKUP_CHANNEL_ID); await ch.send({ content: text, files: [new AttachmentBuilder(buf, { name })] }); sent = true; }
-      catch (e) { lastError = `الروم: ${e.message}`; }
-    }
+    try { const user = await client.users.fetch(TARGET); await user.send(payload); sent = true; }
+    catch (e) { lastError = `الخاص: ${e.message}`; }
     if (!sent) throw new Error(lastError);
     last = { hash, sections: sec };
     fs.writeFileSync(LAST, JSON.stringify(last));
@@ -495,6 +133,7 @@ function schedule() {
 function start(c) {
   client = c;
   events.on('change', schedule);
+  setInterval(() => run(false), 60 * 60 * 1000);   // النقاط وبيانات Police
   setTimeout(() => run(false), 15000);
   setInterval(() => run(true, 'نسخة يومية'), 24 * 60 * 60 * 1000);
 }
@@ -506,7 +145,7 @@ async function backupNow(i) {
   if (!isOwner(i.user)) return deny(i);
   await i.deferReply({ flags: ui.EPH });
   const ok = await run(true, 'نسخة يدوية');
-  return i.editReply(ok ? `${E('check')} تم إرسال النسخة ${process.env.BACKUP_CHANNEL_ID ? `في <#${process.env.BACKUP_CHANNEL_ID}>` : 'على الخاص'}.` : `${E('cross')} تعذر الإرسال: ${lastError || 'خطأ غير معروف'}\nتأكد إن الخاص مفتوح وإن البوت يشارك صاحب الحساب سيرفر، أو حط BACKUP_CHANNEL_ID في ملف leo.`);
+  return i.editReply(ok ? `${E('check')} تم إرسال النسخة ${'على الخاص'}.` : `${E('cross')} تعذر الإرسال: ${lastError || 'خطأ غير معروف'}\nتأكد إن الخاص مفتوح وإن البوت يشارك صاحب الحساب سيرفر، أو حط BACKUP_CHANNEL_ID في ملف leo.`);
 }
 
 async function restore(i) {
@@ -534,9 +173,8 @@ async function restore(i) {
   if (man.type !== 'teemleo-backup') return fail('هذا مو ملف نسخة احتياطية صحيح.');
 
   // نسخة أمان قبل الاسترجاع
-  fs.writeFileSync(path.join(BACKUPS, `pre-restore-${stamp()}.zip`), buildZip('قبل الاسترجاع', false));
+  fs.writeFileSync(path.join(BACKUPS, `pre-restore-${stamp()}.zip`), buildZip('قبل الاسترجاع'));
 
-  await host.stopAll();
   db.replace(data);
   const ez = zip.getEntry('economy.json');
   if (ez) { try { eco.replace(JSON.parse(ez.getData().toString())); } catch { /* تجاهل */ } }
@@ -549,34 +187,13 @@ async function restore(i) {
   const pz = zip.getEntry('police.json');
   if (pz) { try { const pdb = require('./core')('pdb'); JSON.parse(pz.getData().toString()); fs.writeFileSync(pdb.FILE, pz.getData()); pdb.reload(); } catch (e) { console.error('[backup] police', e.message); } }
 
-  const hz = zip.getEntry('hosted.json');
-  fs.writeFileSync(HOSTED, hz ? hz.getData() : '{}', { mode: 0o600 });
-  host.reload();
-
-  let restored = 0;
-  if (man.hasBots) {
-    for (const d of fs.readdirSync(BOTS, { withFileTypes: true })) if (d.isDirectory()) fs.rmSync(path.join(BOTS, d.name), { recursive: true, force: true });
-    const seen = new Set();
-    for (const e of zip.getEntries()) {
-      if (e.isDirectory || !e.entryName.startsWith('bots/')) continue;
-      const rel = e.entryName.slice(5);
-      if (rel.split('/').includes('node_modules')) continue;
-      const target = path.resolve(BOTS, rel);
-      if (!target.startsWith(BOTS + path.sep)) continue;   // حماية zip-slip
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, e.getData());
-      seen.add(rel.split('/')[0]);
-    }
-    restored = seen.size;
-  }
+  const sz = zip.getEntry('status.json');
+  if (sz) fs.writeFileSync(STATUS, sz.getData());
 
   status.applySaved(client);
-  const toStart = Object.entries(hostedState()).filter(([n, s]) => !n.startsWith('_') && s.running).length;
-  host.autostart();   // يثبّت الحزم لو ناقصة ويشغّل البوتات اللي كانت شغّالة
   return i.editReply([
     `${E('check')} تم الاسترجاع من نسخة **${man.createdAt?.slice(0, 16).replace('T', ' ') || '؟'}**.`,
     `• السيرفرات: ${Object.keys(data).length}`,
-    man.hasBots ? `• البوتات المستضافة المسترجعة: ${restored} (يتم تشغيل ${toStart} منها الحين، أول مرة ممكن تاخذ دقيقة للتثبيت)` : '• النسخة بدون ملفات البوتات (حجمها كان كبير)، رجعت الإعدادات فقط.',
     `• نسخة أمان لحالتك قبل الاسترجاع محفوظة في مجلد backups/.`,
   ].join('\n'));
 }
@@ -592,7 +209,13 @@ module.exports = { start, backupNow, restore, list, filePath, runNow };
 $f.status = module => {
 const { ActionRowBuilder, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const ui = require('./core')('ui');
-const host = $load('host');
+const fs = require('fs');
+const path = require('path');
+const events = require('./core')('events');
+const FILE = path.join(__dirname, '..', 'status.json');
+const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const getTeem = () => readJson(FILE) || readJson(path.join(__dirname, '..', 'hosted.json'))?._teem || null;
+const setTeem = p => { fs.writeFileSync(FILE, JSON.stringify(p)); events.emit('change', 'status'); };
 const { E } = require('./core')('icons');
 const { isOwner } = require('./core')('owner');
 const { BRAND } = require('./core')('config');
@@ -607,26 +230,21 @@ const select = (id, ph, opts) => new ActionRowBuilder().addComponents(new String
 
 function render(userId, notice, bad = false) {
   const s = S(userId);
-  const targets = [{ label: 'Teem Leo', value: '_teem' }, ...host.running().map(b => ({ label: b.tag.slice(0, 100), value: b.name, description: `bots/${b.name}` }))];
-  if (!targets.some(t => t.value === s.target)) s.target = '_teem';
   const mark = (arr, cur) => arr.map(([v, l]) => ({ label: l, value: String(v), default: String(v) === String(cur) }));
-  const tName = targets.find(t => t.value === s.target).label;
   const c = ui.box({
     title: `${E('bell')} Bot Status`,
     body: [
-      `**البوت:** ${tName}`,
       `**الحالة:** ${s.status}`,
       `**النشاط:** ${TYPES.find(t => t[0] === Number(s.type))[1]} ${s.text ? `\`${s.text}\`` : '(بدون نص)'}`,
       Number(s.type) === 1 ? `**رابط البث:** ${s.url || '(حط رابط تويتش أو يوتيوب من زر نص النشاط)'}` : '',
       notice ? `\n${E(bad ? 'cross' : 'check')} ${notice}` : '',
     ].filter(Boolean).join('\n'),
     rows: [
-      select('s:target', 'اختر البوت', targets.map(t => ({ ...t, default: t.value === s.target }))),
       select('s:status', 'الحالة', mark(STATUSES, s.status)),
       select('s:type', 'نوع النشاط', mark(TYPES, s.type)),
       ui.row(ui.btn('s:text', 'نص النشاط', 'rename'), ui.btn('s:apply', 'تطبيق', 'check'), ui.btn('s:clear', 'مسح النشاط', 'trash')),
     ],
-    footer: `${BRAND} • البوتات المستضافة تظهر هنا لما تكون شغّالة`,
+    footer: BRAND,
   });
   return ui.msg(c);
 }
@@ -642,7 +260,7 @@ async function handle(i, client) {
   const s = S(i.user.id);
 
   if (i.isStringSelectMenu()) {
-    s[kind === 'target' ? 'target' : kind === 'status' ? 'status' : 'type'] = i.values[0];
+    s[kind === 'status' ? 'status' : 'type'] = i.values[0];
     return i.update(render(i.user.id));
   }
   if (kind === 'text' && i.isButton()) {
@@ -662,18 +280,17 @@ async function handle(i, client) {
     if (kind === 'apply' && p.type === 1 && p.text && !/^https?:\/\/(www\.|m\.)?(twitch\.tv|youtube\.com|youtu\.be)\//i.test(p.url || '')) {
       return i.update(render(i.user.id, 'حالة البث تحتاج رابط تويتش أو يوتيوب صحيح (من زر نص النشاط).', true));
     }
-    if (s.target === '_teem') { client.user.setPresence(toPresence(p)); host.setTeem(p); }
-    else host.setPresence(s.target, p);
+    client.user.setPresence(toPresence(p)); setTeem(p);
     return i.update(render(i.user.id, 'تم التطبيق.'));
   }
 }
 
 function applySaved(client) {
-  const p = host.getTeem();
+  const p = getTeem();
   if (p) client.user.setPresence(toPresence(p));
 }
 
-module.exports = { panel, handle, applySaved, toPresence };
+module.exports = { panel, handle, applySaved, toPresence, getTeem, setTeem };
 };
 
 /* ================= dashboard ================= */
@@ -685,7 +302,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { ChannelType } = require('discord.js');
 const db = require('./core')('db');
-const host = $load('host');
 const social = require('./community')('social');
 const backup = $load('backup');
 const bans = require('./moderation')('bans');
@@ -781,7 +397,7 @@ function start(client, port) {
       return json(res, 200, {
         tag: client.user?.tag, ping: client.ws.ping, uptime: Math.floor(process.uptime()),
         guilds: client.guilds.cache.size, members: client.guilds.cache.reduce((s, g) => s + g.memberCount, 0),
-        hosted: host.list(), jailed: all.reduce((s, g) => s + Object.keys(g.jail?.prisoners || {}).length, 0), ecoUsers: Object.keys(eco.G(client.guilds.cache.first()?.id || '0').users).length, social: subs.length, socialErrors: subs.filter(s => s.err).length,
+        jailed: all.reduce((s, g) => s + Object.keys(g.jail?.prisoners || {}).length, 0), ecoUsers: Object.keys(eco.G(client.guilds.cache.first()?.id || '0').users).length, social: subs.length, socialErrors: subs.filter(s => s.err).length,
         backups: backup.list().slice(0, 1),
       });
     }
@@ -818,20 +434,12 @@ function start(client, port) {
       return json(res, 200, { kind: await social.sendTest(client, body.guild, sub) });
     }
 
-    /* البوتات المستضافة */
-    const botName = n => { if (!host.list().some(b => b.name === n)) throw new Error('البوت غير موجود'); return n; };
-    if (p === '/api/bots') return json(res, 200, host.list());
-    if (p === '/api/bots/logs') return json(res, 200, { lines: host.logsOf(botName(q.name)) });
-    if (p === '/api/bots/stop') { await host.stop(botName(body.name)); return json(res, 200, { ok: true }); }
-    if (p === '/api/bots/restart') { await host.restartSaved(botName(body.name)); return json(res, 200, { ok: true }); }
-
     /* الحالة */
     if (p === '/api/presence') {
-      if (req.method === 'GET') return json(res, 200, { teem: host.getTeem(), targets: [{ id: '_teem', name: 'Teem Leo' }, ...host.list().filter(b => b.running).map(b => ({ id: b.name, name: b.tag || b.name }))] });
+      if (req.method === 'GET') return json(res, 200, { teem: status.getTeem(), targets: [{ id: '_teem', name: '𝖭𝟨𝖫 | نـطـل' }] });
       const pr = { status: ['online', 'idle', 'dnd', 'invisible'].includes(body.status) ? body.status : 'online', type: [0, 1, 2, 3, 5].includes(Number(body.type)) ? Number(body.type) : 0, text: String(body.text || '').slice(0, 100), url: String(body.url || '').trim() };
       if (pr.type === 1 && pr.text && !STREAM_URL.test(pr.url)) throw new Error('حالة البث تحتاج رابط تويتش أو يوتيوب صحيح');
-      if (body.target === '_teem') { client.user.setPresence(status.toPresence(pr)); host.setTeem(pr); }
-      else { host.setPresence(botName(body.target), pr); }
+      client.user.setPresence(status.toPresence(pr)); status.setTeem(pr);
       return json(res, 200, { ok: true });
     }
 
@@ -868,7 +476,7 @@ function start(client, port) {
       return json(res, 200, { ok: true });
     }
     /* الضبط (بديل الأوامر) */
-    const LOGKEYS = ['join', 'leave', 'move', 'mute', 'deafen', 'room', 'trust', 'mod', 'punish', 'punish_warn', 'punish_timeout', 'punish_ban', 'punish_kick', 'punish_jail', 'jail', 'violation', 'msgdelete', 'msgedit', 'msgimage'];
+    const LOGKEYS = ['join', 'leave', 'move', 'mute', 'deafen', 'room', 'trust', 'mod', 'punish', 'punish_warn', 'punish_timeout', 'punish_ban', 'punish_kick', 'punish_jail', 'punish_blacklist', 'down', 'jail', 'violation', 'msgdelete', 'msgedit', 'msgimage'];
     if (p === '/api/config' && req.method === 'GET') {
       const g = guildOf(q.guild), d = db.guild(g.id), es = eco.G(g.id), ec = es.cfg, jj = d.jail || {}, md = modact.M(g.id), ar = d.archive || {};
       const music = await Promise.all((d.settings.musicBots || []).map(async id => ({ id, name: await nameOf(g, id) })));
@@ -1016,7 +624,7 @@ function start(client, port) {
         const app = client.pol?.app(); if (!app) return fail(res, 503, 'لوحة Police غير جاهزة');
         req.url = req.url.slice('/police'.length); return app(req, res);
       }
-      if (p === '/health') return json(res, 200, { name: 'Teem Leo', status: 'ok', ready: client.isReady(), uptime: Math.floor(process.uptime()) });
+      if (p === '/health') return json(res, 200, { name: '𝖭𝟨𝖫 | نـطـل', status: 'ok', ready: client.isReady(), uptime: Math.floor(process.uptime()) });
       if (p.startsWith('/go/')) {
         const r = shop.redeem(decodeURIComponent(p.slice(4)));
         if (!r.ok) { res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end(r.error || 'رابط غير صالح'); }
@@ -1055,7 +663,7 @@ const AR = { لعب: 'playing', بث: 'streaming', مشاهدة: 'watching', ا�
 function applyStatus(client) {
   const s = db.global().status;
   if (!s) return; // الحالة الافتراضية يتحكم فيها بوت v3 (status.js)
-  const activities = s ? [{ name: s.text, type: TYPES[s.type], ...(s.type === 'streaming' && s.url ? { url: s.url } : {}) }] : [{ name: 'Teem Leo', type: ActivityType.Playing }];
+  const activities = s ? [{ name: s.text, type: TYPES[s.type], ...(s.type === 'streaming' && s.url ? { url: s.url } : {}) }] : [{ name: '𝖭𝟨𝖫 | نـطـل', type: ActivityType.Playing }];
   client.user?.setPresence({ status: 'online', activities });
 }
 async function backupCh(client) { const id = process.env.BACKUP_CHANNEL_ID; return id ? client.channels.fetch(id).catch(() => null) : null; }
@@ -1129,8 +737,6 @@ const commands = [
 function init(client) {
   // النسخ الاحتياطي التلقائي لإعدادات Police يتم عن طريق نظام النسخ حق v3 (backup.js)، فنعطل رسائل db-backup.json المتكررة
   client.once(require('discord.js').Events.ClientReady, () => {
-    applyStatus(client);
-    client.on('shardResume', () => applyStatus(client)); client.on('shardReady', () => applyStatus(client));
   });
 }
 module.exports = { commands, init, applyStatus };
@@ -1271,7 +877,7 @@ function init(client, opts = client.polMount) {
     }
   });
 
-  // ---- Teem Leo: رتب الرياكشن + التوب + إمبد وزر ----
+  // ---- 𝖭𝟨𝖫 | نـطـل: رتب الرياكشن + التوب + إمبد وزر ----
   const leo = () => require('./community')('teemleo');
   app.get('/api/g/:id/leo', async (q, r) => {
     const guild = guildOf(q, r); if (!guild) return; const g = db.guild(guild.id);
@@ -1327,13 +933,14 @@ const { META } = require('./core')('meta');
 
 function mount(client, dashOpts) {
   client.commands = new Map(); client.aliasMap = new Map();
-  const reg = c => { client.commands.set(c.name, c); (c.aliases || []).forEach(a => client.aliasMap.set(a.toLowerCase(), c)); };
+  const DUP = new Set(['top', 'ban', 'unban', 'timeout', 'untimeout', 'kick', 'warn', 'warnings', 'clearwarns', 'delwarn', 'setwarnrole', 'setprison', 'prison', 'unprison', 'prisoners', 'ticketpanel', 'ticketcat', 'ticketset', 'help', 'setstatus', 'backup', 'restore', 'setprefix', 'myrank', 'id']); // مكررة مع 𝖭𝟨𝖫 | نـطـل
+  const reg = c => { if (DUP.has(c.name)) return; client.commands.set(c.name, c); (c.aliases || []).forEach(a => client.aliasMap.set(a.toLowerCase(), c)); };
   const interactions = [];
   Object.values({ a: require('./commands')('channels') }).forEach(l => l.forEach(reg));
   Object.values({ a: require('./commands')('moderation') }).forEach(l => l.forEach(reg));
   Object.values({ a: require('./commands')('settings') }).forEach(l => l.forEach(reg));
   client.polMount = dashOpts;
-  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), help: require('./commands')('phelp'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), tickets: require('./community')('ptickets'), welcome: require('./community')('welcome'), xp: require('./economy')('xp') };
+  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), welcome: require('./community')('welcome'),  };
   for (const [name, m] of Object.entries(mods)) {
     if (name !== 'dashboard') (m.commands || []).forEach(reg);   // أمر !dashboard القديم ما نحتاجه
     try { m.init?.(client); } catch (e) { console.error('[police]', name, e.message); }
