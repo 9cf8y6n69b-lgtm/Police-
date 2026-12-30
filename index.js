@@ -51,12 +51,17 @@ async function applyBrand(client) {
 }
 
 const PORT = parseInt(process.env.PORT) || 3000;
+// نفتح البورت أول ما يشتغل البوت (الاستضافات مثل Render تطلبه بسرعة)، وبعدين تستلمه الداشبورد
+const web = require('http').createServer((_, res) => { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('OK'); });
+web.on('error', e => console.error('[web]', e.message));
+web.listen(PORT, '0.0.0.0', () => console.log(`[web] port ${PORT} مفتوح`));
 let dashStarted = false;
 const BASE = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.GuildModeration];
 
 function makeClient(withContent, withMembers = false) {
   const client = new Client({ intents: [...BASE, ...(withContent ? [GatewayIntentBits.MessageContent] : []), ...(withMembers ? [GatewayIntentBits.GuildMembers] : [])], partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User, Partials.GuildMember] });
 
+  client.on(Events.GuildCreate, g => require('./src/slash').onGuild(g));
   voice.start(client); social.start(client); eco.start(client); top.start(client); shop.start(client); jail.start(client); tickets.start(client); promo.start(client); ranks.start(client);
   const pol = police.mount(client, { auth: dashboard.polAuth });
   client.pol = pol;
@@ -66,13 +71,14 @@ function makeClient(withContent, withMembers = false) {
 
   client.once(Events.ClientReady, async () => {
     console.log(`𝖭𝟨𝖫 | نـطـل online as ${client.user.tag} (Message Content: ${withContent ? 'ON' : 'OFF'})`);
+    if (!dashStarted) { dashStarted = true; dashboard.start(client, PORT, web); }
+    // الأوامر تتسجل أول شي، ما تنتظر رفع الأيقونات
+    commands.register(client).catch(e => console.error('[commands] فشل التسجيل:', e));
     await applyBrand(client);
     await owner.load(client);
     status.applySaved(client);
     await icons.ensure(client);
-    await commands.register(client).catch(e => console.error('[commands]', e.message));
     backup.start(client);
-    if (!dashStarted) { dashStarted = true; dashboard.start(client, PORT); }
   });
 
   client.on(Events.VoiceStateUpdate, (o, n) => {
@@ -100,7 +106,9 @@ function makeClient(withContent, withMembers = false) {
 
   client.on(Events.InteractionCreate, async i => {
     try {
+      if (i.isAutocomplete()) return await require('./src/slash').autocomplete(i);
       if (i.isChatInputCommand()) return await commands.run(i);
+      if (i.customId?.startsWith('gr:')) return await require('./src/slash').handle(i);
       if (i.customId?.startsWith('mp:')) return await require('./src/guide').handle(i);
       if (await pol.interaction(i)) return;
       const id = i.customId || '';
