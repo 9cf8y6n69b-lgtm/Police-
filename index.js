@@ -12,7 +12,6 @@ const voice = require('./src/community')('voice');
 const logs = require('./src/moderation')('logs');
 const social = require('./src/community')('social');
 const apply = require('./src/community')('apply');
-const host = require('./src/system')('host');
 const status = require('./src/system')('status');
 const owner = require('./src/core')('owner');
 const reports = require('./src/moderation')('reports');
@@ -35,6 +34,22 @@ const ranks = require('./src/economy')('ranks');
 const dashboard = require('./src/system')('dashboard');
 const police = require('./src/system')('mount');
 
+// يغير اسم البوت وصورته وبنره مرة وحدة (ديسكورد يحد تغيير الاسم)
+async function applyBrand(client) {
+  const asset = n => path.join(__dirname, 'assets', n);
+  const steps = [
+    ['name', () => client.user.setUsername(require('./src/core')('config').BRAND)],
+    ['avatar', () => client.user.setAvatar(asset('server-avatar.png'))],
+    ['banner', () => client.user.setBanner?.(asset('rank-banner.png'))],
+  ];
+  for (const [key, run] of steps) {
+    const flag = path.join(__dirname, `.brand-${key}`);
+    if (fs.existsSync(flag)) continue;
+    // ما ننتظر الرد عشان حد ديسكورد ما يعلق التشغيل
+    Promise.resolve().then(run).then(() => fs.writeFileSync(flag, '1')).catch(e => console.error(`[brand ${key}]`, e.message));
+  }
+}
+
 const PORT = parseInt(process.env.PORT) || 3000;
 let dashStarted = false;
 const BASE = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.GuildModeration];
@@ -45,14 +60,17 @@ function makeClient(withContent, withMembers = false) {
   voice.start(client); social.start(client); eco.start(client); top.start(client); shop.start(client); jail.start(client); tickets.start(client); promo.start(client); ranks.start(client);
   const pol = police.mount(client, { auth: dashboard.polAuth });
   client.pol = pol;
+  client.on(Events.Error, e => console.error('[client]', e.message));
+  client.on(Events.ShardDisconnect, e => console.warn('[gateway] انقطع الاتصال', e.code));
+  client.on(Events.ShardResume, () => console.log('[gateway] رجع الاتصال'));
 
   client.once(Events.ClientReady, async () => {
-    console.log(`Teem Leo online as ${client.user.tag} (Message Content: ${withContent ? 'ON' : 'OFF'})`);
+    console.log(`𝖭𝟨𝖫 | نـطـل online as ${client.user.tag} (Message Content: ${withContent ? 'ON' : 'OFF'})`);
+    await applyBrand(client);
     await owner.load(client);
     status.applySaved(client);
     await icons.ensure(client);
     await commands.register(client).catch(e => console.error('[commands]', e.message));
-    host.autostart();
     backup.start(client);
     if (!dashStarted) { dashStarted = true; dashboard.start(client, PORT); }
   });
@@ -68,6 +86,7 @@ function makeClient(withContent, withMembers = false) {
     try { sticky.onMessage(client, m); eco.onMessage(client, m); ranks.onMessage(client, m); } catch (e) { console.error('[msg]', e); }
     msglog.onCreate(m).catch(() => {});
     if (withContent) {
+      require('./src/guide').onMessage(m).catch(e => console.error('[guide]', e));
       prefix.onMessage(client, m).catch(e => console.error('[prefix]', e));
       rolecmd.onMessage(client, m).catch(e => console.error('[rolecmd]', e));
       archive.onMessage(client, m).catch(e => console.error('[archive]', e));
@@ -81,8 +100,8 @@ function makeClient(withContent, withMembers = false) {
 
   client.on(Events.InteractionCreate, async i => {
     try {
-      if (i.isAutocomplete()) return await host.autocomplete(i);
       if (i.isChatInputCommand()) return await commands.run(i);
+      if (i.customId?.startsWith('mp:')) return await require('./src/guide').handle(i);
       if (await pol.interaction(i)) return;
       const id = i.customId || '';
       if (id.startsWith('v:')) return await voice.handle(i);
@@ -90,7 +109,6 @@ function makeClient(withContent, withMembers = false) {
       if (id.startsWith('r:')) return await reports.handle(i);
       if (id.startsWith('k:')) return await sticky.handle(i);
       if (id.startsWith('m:')) return await servermap.handle(i);
-      if (id.startsWith('h:')) return await host.handle(i);
       if (id.startsWith('e:')) return await eco.handle(i);
       if (id.startsWith('t:')) return await top.handle(i, client);
       if (id.startsWith('sh:')) return await shop.handle(i);
@@ -126,6 +144,10 @@ async function main() {
   }
 }
 
+process.on('uncaughtException', e => console.error('[crash]', e));
+// لو البوت علّق أكثر من ثانيتين ينكتب في الكونسول
+let tick = Date.now();
+setInterval(() => { const lag = Date.now() - tick - 1000; if (lag > 2000) console.warn(`[lag] البوت علّق ${Math.round(lag / 1000)} ثانية`); tick = Date.now(); }, 1000).unref();
 process.on('unhandledRejection', e => console.error('[unhandled]', e));
 process.on('SIGTERM', () => process.exit(0));
 main().catch(e => { console.error('[login]', e.message); process.exit(1); });
