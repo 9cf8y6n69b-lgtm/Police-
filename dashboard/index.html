@@ -185,7 +185,7 @@ async function boot() {
 const MENU = [
   ['الرئيسية', [['overview', 'نظرة عامة', 'home'], ['status', 'الحالة', 'pulse']]],
   ['الترحيب والرتب', [['p:welcome', 'الترحيب', 'home'], ['p:leo', 'رتب الرياكشن والأزرار', 'link'], ['p:custom', 'الرتب المخصصة', 'gear']]],
-  ['الحماية والإدارة', [['p:protect', 'الحماية', 'lock'], ['jail', 'السجن', 'lock'], ['p:jail', 'البلاك ليست', 'lock'], ['p:mod', 'إدارة الأعضاء', 'sliders'], ['p:logs', 'اللوقات', 'box'], ['p:tickets', 'تكت Police', 'box']]],
+  ['الحماية والإدارة', [['p:protect', 'الحماية', 'lock'], ['jail', 'السجن', 'lock'], ['p:jail', 'البلاك ليست', 'lock'], ['p:mod', 'إدارة الأعضاء', 'sliders'], ['p:logs', 'اللوقات', 'box'], ['p:tickets', 'التكت', 'box']]],
   ['الردود والرسائل', [['auto', 'الردود', 'chat'], ['p:replies', 'ردود Police', 'chat'], ['p:auto', 'الخط والرياكشن', 'chat'], ['p:send', 'الإرسال والتجهيز', 'chat']]],
   ['النقاط والمتجر', [['eco', 'النقاط', 'coin'], ['shop', 'المتجر', 'cart']]],
   ['السوشل', [['social', 'السوشل', 'link']]],
@@ -702,7 +702,7 @@ P.tickets=['التكت','ticket',()=>{const T=D.config.tickets,box=H('div'),save
    field('رتب القسم (اللي تشوف الطلبات وتستلم)',chipsCore(R(),()=>c.roles,v=>{c.roles=v;save()})),
    H('div',{style:'margin-top:10px'},H('button',{class:'btn r',onclick:()=>{T.cats.splice(i,1);save();render()}},'حذف القسم')))))};
  render();return[head('التكت','كل الصور تنرسل كصورة عادية بدون ايمبيد'),
- card('الرومات',H('div',{class:'grid'},pick('روم طلبات التكت','tickets.requests',TXT()),pick('روم نسخ المحادثات','tickets.log',TXT()),pick('الكاتيجوري','tickets.category',ONLY([4]),'يفتح فيه التكت'),choose('شكل اللوحة','tickets.mode',[['select','قائمة منسدلة'],['button','أزرار']]))),
+ card('الرومات',H('div',{class:'grid'},pick('روم طلبات التكت','tickets.requests',TXT()),pick('روم نسخ المحادثات','tickets.log',TXT()),pick('الكاتيجوري','tickets.category',ONLY([4]),'يفتح فيه التكت'),choose('شكل اللوحة','tickets.mode',[['select','قائمة منسدلة'],['button','أزرار']]),choose('تقييم الإداري','tickets.rating',[['on','مفعل'],['off','معطل']]))),
  card('الصور',hint('اتركها فاضية للصور الافتراضية'),H('div',{class:'grid'},text('صورة اللوحة (رابط)','tickets.panelImage'),text('صورة داخل التكت (رابط)','tickets.insideImage'),text('صورة رسالة الطلبات (رابط)','tickets.requestImage'))),
  card('رتب الإدارة',chips('تنمنشن على الطلبات، وما يشوف التكت إلا اللي يقبله','tickets.staffRoles',R())),
  H('h3',{style:'margin:20px 0 10px'},'أقسام التحويل'),tbox,H('button',{class:'btn',onclick:()=>{T.transfers.push({id:'tr'+Date.now().toString(36),name:'قسم تحويل',roles:[]});tsave();tdraw()}},'＋ إضافة قسم تحويل'),
