@@ -28,7 +28,6 @@ const autoreply = require('./src/community')('autoreply');
 const archive = require('./src/community')('archive');
 const rolecmd = require('./src/community')('rolecmd');
 const help = require('./src/commands')('help');
-const tickets = require('./src/community')('tickets');
 const promo = require('./src/economy')('promo');
 const ranks = require('./src/economy')('ranks');
 const dashboard = require('./src/system')('dashboard');
@@ -52,7 +51,12 @@ async function applyBrand(client) {
 
 const PORT = parseInt(process.env.PORT) || 3000;
 // نفتح البورت أول ما يشتغل البوت (الاستضافات مثل Render تطلبه بسرعة)، وبعدين تستلمه الداشبورد
-const web = require('http').createServer((_, res) => { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('OK'); });
+// لين يتصل بديسكورد تعرض الصفحة وش صاير بدل الداشبورد
+let state = 'البوت يحاول يتصل بديسكورد... الصفحة تتحدث لحالها.';
+const web = require('http').createServer((_, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="10"><body dir="rtl" style="background:#111;color:#eee;font:18px sans-serif;padding:24px"><p>${state.replace(/[<>&]/g, '')}</p></body>`);
+});
 web.on('error', e => console.error('[web]', e.message));
 web.listen(PORT, '0.0.0.0', () => console.log(`[web] port ${PORT} مفتوح`));
 let dashStarted = false;
@@ -62,10 +66,15 @@ function makeClient(withContent, withMembers = false) {
   const client = new Client({ intents: [...BASE, ...(withContent ? [GatewayIntentBits.MessageContent] : []), ...(withMembers ? [GatewayIntentBits.GuildMembers] : [])], partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User, Partials.GuildMember] });
 
   client.on(Events.GuildCreate, g => require('./src/slash').onGuild(g));
-  voice.start(client); social.start(client); eco.start(client); top.start(client); shop.start(client); jail.start(client); tickets.start(client); promo.start(client); ranks.start(client);
+  voice.start(client); social.start(client); eco.start(client); top.start(client); shop.start(client); jail.start(client); promo.start(client); ranks.start(client);
   const pol = police.mount(client, { auth: dashboard.polAuth });
   client.pol = pol;
   client.on(Events.Error, e => console.error('[client]', e.message));
+  client.rest.on('rateLimited', r => {
+    const secs = Math.ceil((r.retryAfter || r.timeToReset || 0) / 1000);
+    console.warn(`[discord] حظر مؤقت (rate limit) لمدة ${secs} ثانية على ${r.route}`);
+    if (!client.isReady()) state = `ديسكورد حاظر الاتصال مؤقتاً (rate limit)، باقي ${secs} ثانية تقريباً.`;
+  });
   client.on(Events.ShardDisconnect, e => console.warn('[gateway] انقطع الاتصال', e.code));
   client.on(Events.ShardResume, () => console.log('[gateway] رجع الاتصال'));
 
@@ -122,7 +131,6 @@ function makeClient(withContent, withMembers = false) {
       if (id.startsWith('sh:')) return await shop.handle(i);
       if (id.startsWith('ar:')) return await autoreply.handle(i);
       if (id.startsWith('hp:')) return await help.handle(i);
-      if (id.startsWith('tk:')) return await tickets.handle(i);
       if (id.startsWith('rk:')) return await ranks.handle(i);
       if (id.startsWith('s:')) return await status.handle(i, client);
     } catch (e) {
@@ -158,4 +166,13 @@ let tick = Date.now();
 setInterval(() => { const lag = Date.now() - tick - 1000; if (lag > 2000) console.warn(`[lag] البوت علّق ${Math.round(lag / 1000)} ثانية`); tick = Date.now(); }, 1000).unref();
 process.on('unhandledRejection', e => console.error('[unhandled]', e));
 process.on('SIGTERM', () => process.exit(0));
-main().catch(e => { console.error('[login]', e.message); process.exit(1); });
+setTimeout(() => {
+  if (dashStarted) return;
+  console.warn('[login] البوت ما اتصل بديسكورد بعد دقيقة');
+  if (state.startsWith('البوت يحاول')) state = 'مر أكثر من دقيقة والبوت ما اتصل بديسكورد. غالباً ديسكورد حاظر آيبي الاستضافة مؤقتاً. شوف الـ Logs.';
+}, 60000).unref();
+main().catch(e => {
+  console.error('[login]', e.message);
+  state = !process.env.TOKEN ? 'ما فيه TOKEN. حطه في Render ← Environment.' : `فشل الدخول لديسكورد: ${e.message}`;
+  setTimeout(() => process.exit(1), 5 * 60000);   // تبقى الصفحة تعرض السبب، وبعدين يعيد المحاولة
+});
