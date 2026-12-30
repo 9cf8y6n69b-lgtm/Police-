@@ -1,4 +1,4 @@
-// community: voice, sticky, autoreply, social, apply, tickets, servermap, archive, rolecmd, automation, colors, customroles, rooms, welcome, teemleo
+// community: voice, sticky, autoreply, social, apply, ptickets (التكت), servermap, archive, rolecmd, automation, colors, customroles, rooms, welcome, teemleo
 // الاستخدام: require('./community')('اسم القسم')
 const $c = {}, $f = {};
 function $load(n) {
@@ -26,7 +26,7 @@ async function lastTicket(guild, logIds = []) {
 
 // يرجّع رومات التكت المفتوحة اللي ضاعت من البيانات بعد التحديث
 async function adoptTickets(client) {
-  const stores = ['db'].map(n => require('./core')(n));
+  const stores = [require('./core')('pdb')];
   for (const guild of client.guilds.cache.values()) {
     for (const ch of guild.channels.cache.values()) {
       const num = +(/^ticket-(\d+)$/.exec(ch.name)?.[1] || 0);
@@ -34,6 +34,7 @@ async function adoptTickets(client) {
       const owner = [...ch.permissionOverwrites.cache.values()].find(o => o.type === 1 && o.id !== client.user.id)?.id;
       const first = await ch.messages.fetch({ after: '0', limit: 5 }).catch(() => null);
       if (!owner || !first) continue;
+      if (!JSON.stringify([...first.values()].map(x => x.components)).includes('ptk:')) continue; // تكتات النظام القديم ما نتبناها
       const store = stores[0], T = store.guild(guild.id).tickets;
       if (!T?.cats.length) continue;
       T.open[ch.id] = { owner, num, cat: T.cats[0].id, at: ch.createdTimestamp, claimer: null, closing: null, req: null };
@@ -43,17 +44,15 @@ async function adoptTickets(client) {
   }
 }
 
-// تكت واحد لكل عضو (يشمل نظامي التكت)
+// تكت واحد لكل عضو
 const openingTicket = new Set();
 async function oneTicket(i, run) {
   const key = i.guildId + i.user.id;
   const say = content => i.reply({ content, flags: 64 });
   if (openingTicket.has(key)) return say('تكتك قاعد يفتح، انتظر شوي.');
-  for (const store of ['db']) {
-    const open = require('./core')(store).guild(i.guildId).tickets?.open || {};
-    const ex = Object.keys(open).find(id => open[id].owner === i.user.id && i.guild.channels.cache.has(id));
-    if (ex) return say(`عندك تكت مفتوح: <#${ex}>`);
-  }
+  const open = require('./core')('pdb').guild(i.guildId).tickets?.open || {};
+  const ex = Object.keys(open).find(id => open[id].owner === i.user.id && i.guild.channels.cache.has(id));
+  if (ex) return say(`عندك تكت مفتوح: <#${ex}>`);
   openingTicket.add(key);
   try { return await run(); } finally { openingTicket.delete(key); }
 }
@@ -886,289 +885,6 @@ async function handle(i) {
 }
 
 module.exports = { command, handle };
-};
-
-/* ================= tickets ================= */
-$f.tickets = module => {
-// التكت: أقسام + استلام (يعطي نقاط) + تقييم الإداري قبل الإغلاق + نسخة المحادثة + إحصائيات الإداريين
-const { ChannelType, PermissionFlagsBits: P, AttachmentBuilder } = require('discord.js');
-const db = require('./core')('db');
-const eco = require('./economy')('eco');
-const ui = require('./core')('ui');
-const { E } = require('./core')('icons');
-const { BRAND } = require('./core')('config');
-
-const RATE_TIMEOUT = 3 * 60 * 1000;   // مهلة التقييم قبل ما ينغلق التكت لحاله
-const pad = n => String(n).padStart(4, '0');
-const T = gid => db.guild(gid).tickets;
-const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
-const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-const note = (t, good = true) => ui.msg(ui.box({ body: `${E(good ? 'check' : 'cross')} ${t}` }), { eph: true });
-const stat = (t, uid) => (t.stats[uid] ||= { claimed: 0, sum: 0, count: 0 });
-const VIEW = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles];
-
-const rolesOf = (t, cat) => [...new Set([...t.staffRoles, ...(cat?.roles || [])])];
-const isStaff = (m, t, cat) => !!m && (m.permissions.has(P.ManageGuild) || rolesOf(t, cat).some(r => m.roles.cache.has(r)));
-
-/* ---------- الرسائل ---------- */
-function controls(claimed, closing) {
-  return ui.row(
-    ui.btn('tk:claim', claimed ? 'تم الاستلام' : 'استلام', 'check').setDisabled(!!claimed || !!closing),
-    ui.btn('tk:tr', 'نسخة', 'doc'),
-    ui.btn('tk:close', 'إغلاق', 'lock').setDisabled(!!closing),
-  );
-}
-function intro(t, tk, cat) {
-  const staff = rolesOf(t, cat);
-  const body = [
-    `**صاحب التكت:** <@${tk.owner}>`, `**القسم:** ${cat?.name || '—'}`, `**الرقم:** ${pad(tk.num)}`,
-    `**فُتح:** <t:${Math.floor(tk.at / 1e3)}:R>`,
-    tk.claimer ? `**المستلم:** <@${tk.claimer}>` : `${staff.map(r => `<@&${r}>`).join(' ')} بانتظار استلام التكت`,
-    '', 'اكتب مشكلتك هنا وانتظر الإداري.',
-  ].join('\n');
-  return ui.msg(ui.box({ title: `${E('ticket')} تكت #${pad(tk.num)}`, body, rows: [controls(!!tk.claimer, !!tk.closing)], footer: BRAND }), { pre: `<@${tk.owner}>` });
-}
-function panelMsg(t, { title, text, image }) {
-  const rows = [];
-  for (let k = 0; k < Math.min(t.cats.length, 25); k += 5) {
-    rows.push(ui.row(...t.cats.slice(k, k + 5).map(c => {
-      const b = ui.btn(`tk:open:${c.id}`, cut(c.name, 80), 'ticket');
-      if (c.emoji) { try { b.setEmoji(c.emoji); } catch { /* ايموجي غير صالح */ } }
-      return b;
-    })));
-  }
-  return ui.msg(ui.box({ title: title || `${E('ticket')} الدعم الفني`, body: text || 'اختر القسم المناسب لفتح تكت، وبيجيك أحد الإداريين.', image: image || undefined, rows, footer: BRAND }));
-}
-
-/* ---------- نسخة المحادثة ---------- */
-async function transcript(channel) {
-  const all = []; let before;
-  for (let n = 0; n < 5; n++) {
-    const b = await channel.messages.fetch({ limit: 100, before }); if (!b.size) break;
-    all.push(...b.values()); before = b.last().id;
-  }
-  const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  const body = all.reverse().map(m => {
-    const text = m.content || (m.components?.length ? '[رسالة بأزرار]' : '');
-    return `<div class="m"><b>${esc(m.author.tag)}</b> <small>${m.createdAt.toISOString()}</small><div>${esc(text).replace(/\n/g, '<br>')}</div>${[...m.attachments.values()].map(a => `<div><a href="${a.url}">${esc(a.name)}</a></div>`).join('')}</div>`;
-  }).join('');
-  const html = `<!doctype html><meta charset="utf-8"><title>${esc(channel.name)}</title><style>body{background:#111;color:#eee;font-family:sans-serif;direction:rtl;padding:20px}.m{padding:8px;border-bottom:1px solid #333}small{color:#888}a{color:#9cf}</style><h2>${esc(channel.name)}</h2>${body}`;
-  return new AttachmentBuilder(Buffer.from(html), { name: `${channel.name}.html` });
-}
-
-/* ---------- فتح ---------- */
-const open = (i, catId) => oneTicket(i, () => openNow(i, catId));
-async function openNow(i, catId) {
-  const t = T(i.guildId), cat = t.cats.find(c => c.id === catId);
-  if (!cat) return i.reply(note('هذا القسم ما عاد موجود.', false));
-  const ex = Object.entries(t.open).find(([id, x]) => x.owner === i.user.id && i.guild.channels.cache.has(id));
-  if (ex) return i.reply(note(`عندك تكت مفتوح: <#${ex[0]}>`, false));
-  await i.deferReply({ flags: ui.EPH });
-  t.seq = Math.max(t.seq, await lastTicket(i.guild, [t.log, t.requests]));
-  const num = ++t.seq, staff = rolesOf(t, cat).filter(r => i.guild.roles.cache.has(r));
-  const ch = await i.guild.channels.create({
-    name: `ticket-${pad(num)}`, type: ChannelType.GuildText,
-    parent: t.category && i.guild.channels.cache.get(t.category) ? t.category : null,
-    permissionOverwrites: [
-      { id: i.guild.id, deny: [P.ViewChannel] },
-      { id: i.user.id, allow: VIEW },
-      { id: i.client.user.id, allow: [...VIEW, P.ManageChannels, P.ManageMessages, P.EmbedLinks] },
-      ...staff.map(id => ({ id, allow: VIEW })),
-    ],
-  }).catch(e => { console.error('[ticket] create', e.message); return null; });
-  if (!ch) { t.seq--; return i.editReply(note('ما قدرت أفتح التكت، تأكد من صلاحياتي (Manage Channels).', false)); }
-  const tk = { owner: i.user.id, num, cat: cat.id, at: Date.now(), claimer: null, closing: null };
-  t.open[ch.id] = tk; db.save();
-  await ch.send({ ...intro(t, tk, cat), allowedMentions: { users: [i.user.id], roles: staff } }).catch(e => console.error('[ticket] intro', e.message));
-  return i.editReply(note(`تم فتح تكتك: <#${ch.id}>`));
-}
-
-/* ---------- استلام (+ نقاط) ---------- */
-async function claim(i) {
-  const t = T(i.guildId), tk = t.open[i.channelId];
-  if (!tk) return i.reply(note('هذا مو روم تكت.', false));
-  const cat = t.cats.find(c => c.id === tk.cat);
-  if (!isStaff(i.member, t, cat)) return i.reply(note('الاستلام للإدارة فقط.', false));
-  if (i.user.id === tk.owner) return i.reply(note('ما تقدر تستلم تكتك.', false));
-  if (tk.claimer) return i.reply(note(`التكت مستلم من <@${tk.claimer}>.`, false));
-  tk.claimer = i.user.id; stat(t, i.user.id).claimed++;
-  const pts = eco.G(i.guildId).cfg.ticketClaimPts;
-  const got = pts > 0 ? eco.addPoints(i.guildId, i.user.id, pts, 'ticket') : 0;
-  db.save();
-  await i.update(intro(t, tk, cat));
-  await i.channel.permissionOverwrites.edit(i.user.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {});
-  i.channel.send({
-    ...ui.msg(ui.box({ body: `${E('check')} تم استلام التكت بواسطة <@${i.user.id}>${got ? ` • +${got} نقطة` : ''}` }), { pre: `<@${tk.owner}>` }),
-    allowedMentions: { users: [tk.owner] },
-  }).catch(() => {});
-}
-
-/* ---------- إغلاق + تقييم ---------- */
-async function close(i) {
-  const t = T(i.guildId), tk = t.open[i.channelId];
-  if (!tk) return i.reply(note('هذا مو روم تكت.', false));
-  const cat = t.cats.find(c => c.id === tk.cat);
-  if (!isStaff(i.member, t, cat) && i.user.id !== tk.owner) return i.reply(note('الإغلاق للإدارة أو صاحب التكت.', false));
-  if (tk.closing) return i.reply(note('التكت قيد الإغلاق.', false));
-  if (t.ratingOn && tk.claimer && !tk.rated) {
-    tk.closing = { by: i.user.id, at: Date.now() }; db.save();
-    await i.reply({
-      ...ui.msg(ui.box({
-        title: `${E('star')} قيّم الإداري قبل الإغلاق`,
-        body: `<@${tk.owner}> كيف كانت خدمة <@${tk.claimer}>؟ اختر من 1 إلى 5.\n-# ينغلق التكت تلقائياً بعد 3 دقائق لو ما تم التقييم.`,
-        rows: [
-          ui.row(...[1, 2, 3, 4, 5].map(n => ui.btn(`tk:rate:${n}`, `${n}`, 'star'))),
-          ui.row(ui.btn('tk:rate:0', 'تخطي التقييم', 'cross')),
-        ],
-        footer: BRAND,
-      }), { pre: `<@${tk.owner}>` }),
-      allowedMentions: { users: [tk.owner] },
-    });
-    const m = await i.fetchReply().catch(() => null);
-    if (m) { tk.closing.msg = m.id; db.save(); }
-    return;
-  }
-  await i.reply(ui.msg(ui.box({ body: `${E('clock')} سيتم إغلاق التكت خلال 5 ثواني...` })));
-  return finalize(i.client, i.guild, i.channel, tk, { by: i.user.id });
-}
-
-async function rate(i, arg) {
-  const t = T(i.guildId), tk = t.open[i.channelId];
-  if (!tk || !tk.closing) return i.reply(note('ما فيه تقييم مفتوح.', false));
-  if (i.user.id !== tk.owner) return i.reply(note('التقييم لصاحب التكت فقط.', false));
-  if (tk.rated) return i.reply(note('تم التقييم من قبل.', false));
-  const n = Math.max(0, Math.min(5, parseInt(arg) || 0));
-  tk.rated = true;
-  let text = `${E('check')} تم تخطي التقييم.`;
-  if (n > 0 && tk.claimer) {
-    const st = stat(t, tk.claimer); st.sum += n; st.count++; tk.rating = n;
-    const per = eco.G(i.guildId).cfg.ratingPts, got = per > 0 ? eco.addPoints(i.guildId, tk.claimer, n * per, 'ticket') : 0;
-    text = `${E('check')} شكراً! تقييمك ${stars(n)} للإداري <@${tk.claimer}>${got ? ` (+${got} نقطة له)` : ''}`;
-  }
-  db.save();
-  await i.update(ui.msg(ui.box({ body: `${text}\nسيتم إغلاق التكت خلال 5 ثواني...` })));
-  return finalize(i.client, i.guild, i.channel, tk, { by: tk.closing.by });
-}
-
-async function finalize(client, guild, channel, tk, { by, auto = false }) {
-  const t = T(guild.id), cat = t.cats.find(c => c.id === tk.cat);
-  if (t.open[channel.id] !== tk) return;            // انقفل من قبل
-  delete t.open[channel.id];
-  if (tk.claimer) { stat(t, tk.claimer).closed = (stat(t, tk.claimer).closed || 0) + 1; require('./economy')('ranks').ticketDoneAsync(guild, tk.claimer).catch(() => {}); }
-  db.save();
-  const log = t.log && guild.channels.cache.get(t.log);
-  if (log) {
-    const file = await transcript(channel).catch(() => null);
-    const rating = tk.rating ? `${stars(tk.rating)} (${tk.rating}/5)` : tk.claimer ? (auto ? 'انتهت المهلة بدون تقييم' : 'بدون تقييم') : '—';
-    await log.send({
-      content: `**تم إغلاق تكت ${pad(tk.num)}**\nصاحب التكت: <@${tk.owner}>\nالقسم: ${cat?.name || '-'}\nالمستلم: ${tk.claimer ? `<@${tk.claimer}>` : 'لا يوجد'}\nالتقييم: ${rating}\nأغلقه: ${by ? `<@${by}>` : 'تلقائياً'}`,
-      ...(file ? { files: [file] } : {}), allowedMentions: { parse: [] },
-    }).catch(e => console.error('[ticket] log', e.message));
-  }
-  setTimeout(() => channel.delete().catch(() => {}), 5000);
-}
-
-/* ---------- تفاعلات ---------- */
-async function handle(i) {
-  const [, act, arg] = i.customId.split(':');
-  if (act === 'open') return open(i, i.isStringSelectMenu() ? i.values[0] : arg);
-  if (act === 'claim') return claim(i);
-  if (act === 'close') return close(i);
-  if (act === 'rate') return rate(i, arg);
-  if (act === 'tr') {
-    const t = T(i.guildId), tk = t.open[i.channelId];
-    if (!tk) return i.reply(note('هذا مو روم تكت.', false));
-    if (!isStaff(i.member, t, t.cats.find(c => c.id === tk.cat))) return i.reply(note('للإدارة فقط.', false));
-    await i.deferReply({ flags: ui.EPH });
-    return i.editReply({ content: 'نسخة المحادثة:', files: [await transcript(i.channel)] }).catch(() => i.editReply(note('ما قدرت أجهز النسخة.', false)));
-  }
-}
-
-/* ---------- أوامر الإدارة ---------- */
-async function command(i) {
-  const t = T(i.guildId), g = eco.G(i.guildId), sub = i.options.getSubcommand();
-  const say = (m, good = true) => i.reply(note(m, good));
-
-  if (sub === 'setup') {
-    const out = [];
-    const cat = i.options.getChannel('category'), log = i.options.getChannel('log'), role = i.options.getRole('staff_role'), rating = i.options.getBoolean('rating');
-    if (cat) { t.category = cat.id; out.push(`الكاتجوري: ${cat}`); }
-    if (log) { t.log = log.id; out.push(`روم اللوق: ${log}`); }
-    if (role) {
-      if (i.options.getBoolean('remove')) { t.staffRoles = t.staffRoles.filter(r => r !== role.id); out.push(`تم حذف ${role} من رتب الإدارة`); }
-      else { if (!t.staffRoles.includes(role.id)) t.staffRoles.push(role.id); out.push(`رتبة إدارة عامة: ${role}`); }
-    }
-    if (rating != null) { t.ratingOn = rating; out.push(`تقييم الإداري قبل الإغلاق: **${rating ? 'مفعل' : 'معطل'}**`); }
-    db.save();
-    const cur = [`الكاتجوري: ${t.category ? `<#${t.category}>` : '—'}`, `اللوق: ${t.log ? `<#${t.log}>` : '—'}`, `رتب الإدارة العامة: ${t.staffRoles.map(r => `<@&${r}>`).join(' ') || '—'}`, `التقييم: ${t.ratingOn ? 'مفعل' : 'معطل'}`, `الأقسام: ${t.cats.length}`].join('\n');
-    return i.reply(ui.msg(ui.box({ title: 'إعدادات التكت', body: `${out.length ? out.join('\n') + '\n\n' : ''}${cur}`, footer: BRAND }), { eph: true }));
-  }
-  if (sub === 'cat-add') {
-    const name = i.options.getString('name'), role = i.options.getRole('role');
-    if (t.cats.some(c => c.name === name)) return say('فيه قسم بنفس الاسم.', false);
-    t.cats.push({ id: Date.now().toString(36), name, roles: [role.id], desc: i.options.getString('desc') || '', emoji: i.options.getString('emoji') || '' });
-    db.save(); return say(`تمت إضافة القسم **${name}** (رتبة ${role}). انشر اللوحة بـ \`/ticket panel\`.`);
-  }
-  if (sub === 'cat-remove') {
-    const name = i.options.getString('name'), k = t.cats.findIndex(c => c.name === name);
-    if (k < 0) return say('القسم غير موجود.', false);
-    t.cats.splice(k, 1); db.save(); return say('تم حذف القسم. أعد نشر اللوحة لتحديثها.');
-  }
-  if (sub === 'cat-list') {
-    return i.reply(ui.msg(ui.box({ title: 'أقسام التكت', body: t.cats.map(c => `**${c.name}** — ${c.roles.map(r => `<@&${r}>`).join(' ')}${c.desc ? ` • ${c.desc}` : ''}`).join('\n') || 'ما فيه أقسام. أضف بـ `/ticket cat-add`.', footer: BRAND }), { eph: true }));
-  }
-  if (sub === 'panel') {
-    if (!t.cats.length) return say('أضف قسم أول بـ `/ticket cat-add`.', false);
-    const ch = i.options.getChannel('channel');
-    await ch.send(panelMsg(t, { title: i.options.getString('title'), text: i.options.getString('text'), image: i.options.getString('image') }));
-    return say(`تم نشر لوحة التكت في ${ch}.`);
-  }
-  if (sub === 'points') {
-    const claimP = i.options.getInteger('claim'), star = i.options.getInteger('per_star');
-    if (claimP != null) g.cfg.ticketClaimPts = claimP;
-    if (star != null) g.cfg.ratingPts = star;
-    eco.touch();
-    return say(`نقاط الاستلام: **${g.cfg.ticketClaimPts}** • نقاط لكل نجمة تقييم: **${g.cfg.ratingPts}** (5 نجوم = ${g.cfg.ratingPts * 5} نقطة)`);
-  }
-  if (sub === 'stats') {
-    const u = i.options.getUser('user') || i.user, s = t.stats[u.id] || { claimed: 0, sum: 0, count: 0 };
-    return i.reply(ui.msg(ui.box({
-      title: `${E('ticket')} إحصائيات ${u.displayName || u.username}`,
-      body: `**التكتات المستلمة:** ${s.claimed}\n**المغلقة:** ${s.closed || 0}\n**التقييم:** ${s.count ? `${(s.sum / s.count).toFixed(2)} / 5 (${s.count} تقييم)` : 'لا يوجد'}\n**نقاط التكت:** ${eco.U(i.guildId, u.id).tkPts.toLocaleString('en')}`,
-      footer: BRAND,
-    }), { eph: true }));
-  }
-  if (sub === 'staff-top') {
-    const list = Object.entries(t.stats).filter(([, s]) => s.claimed > 0).sort((a, b) => b[1].claimed - a[1].claimed).slice(0, 10);
-    const body = list.map(([uid, s], k) => `**${k + 1}.** <@${uid}> — ${s.claimed} تكت • ${s.count ? `${stars(Math.round(s.sum / s.count))} ${(s.sum / s.count).toFixed(1)}` : 'بدون تقييم'}`).join('\n') || 'ما فيه بيانات بعد.';
-    return i.reply(ui.msg(ui.box({ title: 'أفضل الإداريين', body, footer: BRAND }), { eph: true }));
-  }
-}
-
-function start(client) {
-  const adopt = () => adoptTickets(client).catch(e => console.error('[ticket] adopt', e.message));
-  if (client.isReady()) adopt(); else client.once(require('discord.js').Events.ClientReady, adopt);
-  // أي تكت تحذف روّمه يدوياً ينشال من القائمة
-  client.on('channelDelete', ch => { if (!ch.guildId) return; const t = T(ch.guildId); if (t.open[ch.id]) { delete t.open[ch.id]; db.save(); } });
-  // انتهاء مهلة التقييم (يشتغل حتى بعد إعادة تشغيل البوت)
-  client.once('ready', () => setInterval(async () => {
-    for (const guild of client.guilds.cache.values()) {
-      const t = T(guild.id);
-      for (const [chId, tk] of Object.entries(t.open)) {
-        if (!tk.closing || Date.now() - tk.closing.at < RATE_TIMEOUT) continue;
-        const ch = guild.channels.cache.get(chId);
-        if (!ch) { delete t.open[chId]; db.save(); continue; }
-        try {
-          tk.rated = true;
-          if (tk.closing.msg) await ch.messages.fetch(tk.closing.msg).then(m => m.edit(ui.msg(ui.box({ body: `${E('clock')} انتهت مهلة التقييم. سيتم إغلاق التكت...` })))).catch(() => {});
-          await finalize(client, guild, ch, tk, { by: tk.closing.by, auto: true });
-        } catch (e) { console.error('[ticket] timeout', e.message); }
-      }
-    }
-  }, 30000));
-}
-
-module.exports = { handle, command, start };
 };
 
 /* ================= servermap ================= */
@@ -2201,3 +1917,289 @@ async function buildButtonMessage(guild, g, text, img, label, act) {
 module.exports = { commands, interaction, init, buildButtonMessage, dangerous, OWNER };
 };
 
+/* ================= ptickets (تكت Police — أزرارها ptk: عشان ما تتعارض مع تكت Teem Leo) ================= */
+$f.ptickets = module => {
+const { ChannelType, PermissionFlagsBits: P, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, AttachmentBuilder, MessageFlags } = require('discord.js');
+const db = require('./core')('pdb');
+const { card, row, btn, eph, imgFile, UserError, usage, findChannel, isHigh, send, v2, dm } = require('./core')('utils');
+
+const pad = n => String(n).padStart(4, '0');
+const staffOf = (member, g, t) => {
+  const cat = findCat(g.tickets, t.cat);
+  return isHigh(member, g) || member.permissions.has('Administrator') || t.claimer === member.id || staffRoles(g, cat).some(r => member.roles.cache.has(r));
+};
+// القسم ممكن يكون قسم فتح أو قسم تحويل
+const findCat = (T, id) => [...T.cats, ...(T.transfers || [])].find(c => c.id === id);
+// رتب الإدارة العامة + رتب القسم
+const staffRoles = (g, c) => [...new Set([...(g.tickets.staffRoles || []), ...(c?.roles || [])])];
+const VIEW = { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true };
+const catRoles = c => c.roles.map(r => `<@&${r}>`).join(' ');
+// كل الصور تنرسل كصورة عادية مرفقة بدون ايمبيد
+const tkImg = (g, key, def, name) => imgFile(g.tickets[key] || def, name);
+
+function channelRows(claimed = false) {
+  return [row(btn('ptk:claimin', 'قبول', 'claim', claimed)), row(btn('ptk:rename', 'اسم', 'rename'), btn('ptk:summon', 'استدعاء', 'summon'), btn('ptk:transfer', 'تحويل', 'transfer'),
+    btn('ptk:transcript', 'نسخة', 'transcript'), btn('ptk:close', 'اغلاق', 'close'))];
+}
+// رسالة الطلبات: رسالة فوق + صورة تحتها (عادية)
+function requestMsg(g, t, cat, ch, claimedBy, withFile = true) {
+  const content = `**صاحب التكت :** <@${t.owner}>\n**اسم التكت :** ${cat.name}\n**رقم التكت :** ${pad(t.num)}\n**متى فتح التكت :** <t:${Math.floor(t.at / 1e3)}:F>\n**الروم :** <#${ch}>\n\n${claimedBy ? `تم الاستلام بواسطة <@${claimedBy}>` : staffRoles(g, cat).map(r => `<@&${r}>`).join(' ')}`;
+  const m = { content, components: [row(btn(`ptk:claim:${ch}`, 'قبول', 'claim', !!claimedBy))], allowedMentions: { roles: staffRoles(g, cat), users: [] } };
+  if (withFile) m.files = [tkImg(g, 'requestImage', 'ticket-cover.png', 'ticket.png')];
+  return m;
+}
+
+async function transcript(channel) {
+  let all = [], before;
+  for (let n = 0; n < 5; n++) {
+    const b = await channel.messages.fetch({ limit: 100, before }); if (!b.size) break;
+    all.push(...b.values()); before = b.last().id;
+  }
+  const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const body = all.reverse().map(m => `<div class="m"><b>${esc(m.author.tag)}</b> <small>${m.createdAt.toISOString()}</small><div>${esc(m.content || '').replace(/\n/g, '<br>')}</div>${[...m.attachments.values()].map(a => `<div><a href="${a.url}">${esc(a.name)}</a></div>`).join('')}</div>`).join('');
+  const html = `<!doctype html><meta charset="utf-8"><title>${esc(channel.name)}</title><style>body{background:#111;color:#eee;font-family:sans-serif;direction:rtl;padding:20px}.m{padding:8px;border-bottom:1px solid #333}small{color:#888}a{color:#9cf}</style><h2>${esc(channel.name)}</h2>${body}`;
+  return new AttachmentBuilder(Buffer.from(html), { name: `${channel.name}.html` });
+}
+
+const openTicket = (i, catId) => oneTicket(i, () => openTicketNow(i, catId));
+async function openTicketNow(i, catId) {
+  const g = db.guild(i.guildId), T = g.tickets, cat = T.cats.find(c => c.id === catId);
+  if (!cat) return i.reply(eph('هذا القسم ما عاد موجود.'));
+  if (!T.requests || !i.guild.channels.cache.get(T.requests)) return i.reply(eph('روم طلبات التكت ما انحدد.'));
+  const ex = Object.entries(T.open).find(([, t]) => t.owner === i.user.id);
+  if (ex && i.guild.channels.cache.get(ex[0])) return i.reply(eph(`عندك تكت مفتوح: <#${ex[0]}>`));
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  T.seq = Math.max(T.seq, await lastTicket(i.guild, [T.log, T.requests]));
+  const num = ++T.seq;
+  const ch = await i.guild.channels.create({
+    name: `ticket-${pad(num)}`, type: ChannelType.GuildText, parent: T.category && i.guild.channels.cache.get(T.category) ? T.category : null,
+    permissionOverwrites: [
+      { id: i.guild.id, deny: [P.ViewChannel] },
+      { id: i.user.id, allow: [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles] },
+      { id: i.client.user.id, allow: [P.ViewChannel, P.SendMessages, P.ManageChannels, P.ManageMessages, P.ReadMessageHistory, P.EmbedLinks, P.AttachFiles] },
+    ],
+  }).catch(() => null);
+  if (!ch) { T.seq--; return i.editReply(v2('ما قدرت أفتح التكت، تأكد من صلاحياتي.')); }
+  const t = { owner: i.user.id, num, cat: cat.id, at: Date.now(), claimer: null, req: null };
+  await ch.send({ files: [tkImg(g, 'insideImage', 'help.png', 'help.png')], components: channelRows() });
+  const reqCh = i.guild.channels.cache.get(T.requests);
+  const m = await reqCh.send(requestMsg(g, t, cat, ch.id)).catch(e => { console.error('[ticket] request', e.message); return null; });
+  if (m) t.req = { ch: reqCh.id, msg: m.id };
+  T.open[ch.id] = t; db.save();
+  await i.editReply(v2(`تم فتح تكتك: <#${ch.id}>`));
+}
+
+async function claim(i, chId, inside = false) {
+  const g = db.guild(i.guildId), t = g.tickets.open[chId], ch = i.guild.channels.cache.get(chId);
+  if (!t || !ch) return i.reply(eph('التكت ما عاد موجود.'));
+  if (t.claimer) return i.reply(eph(`التكت مستلم من <@${t.claimer}>`));
+  if (t.closing) return i.reply(eph('التكت قيد الإغلاق.'));
+  if (!staffOf(i.member, g, t) || i.user.id === t.owner) return i.reply(eph('ما عندك صلاحية استلام هذا القسم.'));
+  t.claimer = i.user.id;
+  stat(g.tickets, i.user.id).claimed++;
+  // نقاط استلام التكت: مرة وحدة لكل تكت (التحويل ما يعيدها)
+  if (!t.paid) {
+    const eco = require('./economy')('eco'), pts = eco.G(i.guildId).cfg.ticketClaimPts;
+    if (pts > 0) { eco.addPoints(i.guildId, i.user.id, pts, 'ticket'); t.paid = true; }
+  }
+  db.save();
+  const cat = findCat(g.tickets, t.cat);
+  if (inside) {
+    await i.update({ components: channelRows(true) });
+    const reqCh = t.req && i.guild.channels.cache.get(t.req.ch);
+    const rm = reqCh && await reqCh.messages.fetch(t.req.msg).catch(() => null);
+    if (rm) rm.edit(requestMsg(g, t, cat, chId, i.user.id, false)).catch(() => {});
+  } else await i.update(requestMsg(g, t, cat, chId, i.user.id, false));
+  await ch.permissionOverwrites.edit(i.user.id, VIEW).catch(() => {});
+  ch.send({ content: `تم قبول التكت من قبل الاداري <@${i.user.id}>\n<@${t.owner}>`, allowedMentions: { users: [t.owner, i.user.id] } }).catch(() => {});
+}
+
+const RATE_TIMEOUT = 3 * 60 * 1000;   // مهلة التقييم قبل ما ينغلق التكت لحاله
+const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+const stat = (T, uid) => ((T.stats ||= {})[uid] ||= { claimed: 0, closed: 0, sum: 0, count: 0 });
+const avg = s => (s?.count ? `${stars(Math.round(s.sum / s.count))} ${(s.sum / s.count).toFixed(2)} / 5 (${s.count} تقييم)` : 'بدون تقييم');
+
+async function close(i, g, t) {
+  const T = g.tickets;
+  if (T.rating !== 'off' && t.claimer && t.claimer !== t.owner) {
+    t.closing = { by: i.user.id, at: Date.now(), msg: null }; db.save();
+    await i.reply({
+      content: `<@${t.owner}> كيف كانت خدمة <@${t.claimer}>؟ اختر من 1 إلى 5.\n-# ينغلق التكت تلقائياً بعد 3 دقائق لو ما تم التقييم.`,
+      components: [row(...[1, 2, 3, 4, 5].map(n => btn(`ptk:rate:${n}`, `${n}`, 'star'))), row(btn('ptk:rate:0', 'تخطي التقييم', 'cross'))],
+      allowedMentions: { users: [t.owner] },
+    });
+    const m = await i.fetchReply().catch(() => null);
+    if (m) { t.closing.msg = m.id; db.save(); }
+    return;
+  }
+  t.closing = { by: i.user.id, at: Date.now() };
+  await i.reply(eph('سيتم إغلاق التكت خلال ٥ ثواني...'));
+  return finalize(i.guild, i.channel, t);
+}
+
+async function rate(i, t, arg) {
+  if (!t.closing) return i.reply(eph('ما فيه تقييم مفتوح.'));
+  if (i.user.id !== t.owner) return i.reply(eph('التقييم لصاحب التكت فقط.'));
+  if (t.rated) return i.reply(eph('تم التقييم من قبل.'));
+  const n = Math.max(0, Math.min(5, parseInt(arg) || 0));
+  t.rated = true;
+  let text = 'تم تخطي التقييم.';
+  if (n > 0 && t.claimer) {
+    const st = stat(db.guild(i.guildId).tickets, t.claimer); st.sum += n; st.count++; t.rating = n;
+    const eco = require('./economy')('eco'), per = eco.G(i.guildId).cfg.ratingPts;
+    const got = per > 0 ? eco.addPoints(i.guildId, t.claimer, n * per, 'ticket') : 0;
+    text = `شكراً! تقييمك ${stars(n)} للإداري <@${t.claimer}>${got ? ` (+${got} نقطة له)` : ''}`;
+  }
+  db.save();
+  await i.update({ content: `${text}\nسيتم إغلاق التكت خلال ٥ ثواني...`, components: [], allowedMentions: { parse: [] } });
+  return finalize(i.guild, i.channel, t);
+}
+
+async function finalize(guild, channel, t, auto = false) {
+  const T = db.guild(guild.id).tickets;
+  if (T.open[channel.id] !== t) return;            // انقفل من قبل
+  delete T.open[channel.id];
+  if (t.claimer && t.claimer !== t.owner) {
+    stat(T, t.claimer).closed++;
+    require('./economy')('ranks').ticketDoneAsync(guild, t.claimer).catch(() => {});
+  }
+  db.save();
+  const by = t.closing?.by, cat = findCat(T, t.cat), log = guild.channels.cache.get(T.log);
+  if (log) {
+    const file = await transcript(channel).catch(() => null);
+    const rating = t.rating ? `${stars(t.rating)} (${t.rating}/5)` : t.claimer ? (auto ? 'انتهت المهلة بدون تقييم' : 'بدون تقييم') : '—';
+    await log.send({ content: `**تم إغلاق تكت ${pad(t.num)}**\nصاحب التكت: <@${t.owner}>\nالقسم: ${cat?.name || '-'}\nالمستلم: ${t.claimer ? `<@${t.claimer}>` : 'لا يوجد'}\nالتقييم: ${rating}\nأغلقه: <@${by}>`, ...(file ? { files: [file] } : {}), allowedMentions: { parse: [] } }).catch(e => console.error('[ticket] log', e.message));
+  }
+  const req = t.req && guild.channels.cache.get(t.req.ch);
+  const rm = req && await req.messages.fetch(t.req.msg).catch(() => null);
+  if (rm) rm.edit({ content: `تم إغلاق التكت ${pad(t.num)} بواسطة <@${by}>`, components: [], allowedMentions: { parse: [] } }).catch(() => {});
+  setTimeout(() => channel.delete().catch(() => {}), 5000);
+}
+
+async function interaction(i) {
+  const id = i.customId; if (!id?.startsWith('ptk:')) return false;
+  const g = db.guild(i.guildId), T = g.tickets, t = T.open[i.channelId];
+  const [, act, arg] = id.split(':');
+  if (act === 'open') { await openTicket(i, i.isStringSelectMenu() ? i.values[0] : arg); return true; }
+  if (act === 'claim') { await claim(i, arg); return true; }
+  if (act === 'claimin') { await claim(i, i.channelId, true); return true; }
+  if (!t) { await i.reply(eph('هذا مو روم تكت.')); return true; }
+  if (act === 'rate') { await rate(i, t, arg); return true; }
+  const isStaff = staffOf(i.member, g, t);
+  if (act === 'renamem') { // مودال
+    if (!isStaff) return i.reply(eph('للإدارة فقط.')), true;
+    await i.channel.setName(i.fields.getTextInputValue('name').slice(0, 100)).catch(() => {});
+    await i.reply(eph('تم تغيير اسم التكت.')); return true;
+  }
+  if (act === 'transferto') {
+    if (t.closing) return i.update(v2('التكت قيد الإغلاق.')), true;
+    if (!isStaff) return i.reply(eph('للإدارة فقط.')), true;
+    const cat = findCat(T, i.values[0]); if (!cat) return i.update(v2('القسم غير موجود.')), true;
+    if (t.claimer) await i.channel.permissionOverwrites.delete(t.claimer).catch(() => {});
+    // تنظيف تكتات انفتحت بالنسخة السابقة وكانت الرتب تشوفها
+    for (const r of staffRoles(g, findCat(T, t.cat))) await i.channel.permissionOverwrites.delete(r).catch(() => {});
+    t.cat = cat.id; t.claimer = null;
+    const old = t.req && i.guild.channels.cache.get(t.req.ch)?.messages.fetch(t.req.msg).catch(() => null);
+    const om = old && await old; if (om) om.edit({ content: `تم تحويل هذا التكت إلى قسم **${cat.name}**`, components: [], allowedMentions: { parse: [] } }).catch(() => {});
+    const reqCh = i.guild.channels.cache.get(T.requests), m = await reqCh?.send(requestMsg(g, t, cat, i.channelId)).catch(() => null);
+    if (m) t.req = { ch: reqCh.id, msg: m.id }; db.save();
+    await i.update(v2(`تم تحويل التكت إلى **${cat.name}**`));
+    i.channel.send({ content: `تم تحويل التكت إلى قسم **${cat.name}** بواسطة <@${i.user.id}>`, allowedMentions: { parse: [] } }).catch(() => {}); return true;
+  }
+  if (!isStaff) { await i.reply(eph('هذي الأزرار للإدارة فقط.')); return true; }
+  if (act === 'rename') {
+    await i.showModal(new ModalBuilder().setCustomId('ptk:renamem').setTitle('تغيير اسم التكت').addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('name').setLabel('الاسم الجديد').setStyle(TextInputStyle.Short).setMaxLength(100).setRequired(true)))); return true;
+  }
+  if (act === 'summon') {
+    const u = await i.client.users.fetch(t.owner).catch(() => null);
+    if (u) await dm(u, `تم استدعاؤك في تكتك: https://discord.com/channels/${i.guildId}/${i.channelId}\nبواسطة <@${i.user.id}>`);
+    i.channel.send({ content: `<@${t.owner}> تم استدعاؤك من <@${i.user.id}>`, allowedMentions: { users: [t.owner] } }).catch(() => {});
+    await i.reply(eph('تم استدعاء العضو.')); return true;
+  }
+  if (act === 'transfer') {
+    const opts = [...(T.transfers || []), ...T.cats].filter(c => c.id !== t.cat).slice(0, 25); if (!opts.length) return i.reply(eph('ما فيه أقسام ثانية.')), true;
+    const sel = new StringSelectMenuBuilder().setCustomId('ptk:transferto').setPlaceholder('اختر القسم').addOptions(opts.map(c => ({ label: c.name.slice(0, 100), value: c.id })));
+    await i.reply({ ...card('حول التكت إلى:', { rows: [row(sel)], flags: MessageFlags.Ephemeral }) }); return true;
+  }
+  if (act === 'transcript') { await i.deferReply({ flags: MessageFlags.Ephemeral }); await i.editReply({ files: [await transcript(i.channel)], content: 'نسخة المحادثة:' }).catch(() => i.editReply(v2('ما قدرت أجهز النسخة.'))); return true; }
+  if (act === 'close') {
+    if (t.closing) await i.reply(eph('التكت قيد الإغلاق.'));
+    else await close(i, g, t);
+    return true;
+  }
+  return false;
+}
+
+const commands = [
+  { name: 'ticketpanel', aliases: ['لوحة-التكت'], category: 'tickets', async run({ msg, args, g }) {
+    const T = g.tickets; if (!T.cats.length) throw new UserError(`أضف قسم أول: ${g.prefix}ticketcat add اسم | وصف | ايموجي | @رتبة (أو من الداشبورد)`);
+    const ch = findChannel(msg.guild, args[0]) || msg.channel;
+    let comp;
+    if (T.mode === 'button') {
+      const rows = []; for (let k = 0; k < T.cats.length && k < 25; k += 5) rows.push(row(...T.cats.slice(k, k + 5).map(c => { const b = btn(`ptk:open:${c.id}`, c.name.slice(0, 80), 'ticket'); if (c.emoji) b.setEmoji(c.emoji); return b; })));
+      comp = rows;
+    } else {
+      const sel = new StringSelectMenuBuilder().setCustomId('ptk:open').setPlaceholder('اختر القسم').addOptions(T.cats.slice(0, 25).map(c => {
+        const o = { label: c.name.slice(0, 100), value: c.id }; if (c.desc) o.description = c.desc.slice(0, 100); const e = c.emoji || require('./core')('utils').emo('ticket'); if (e) o.emoji = e; return o; }));
+      comp = [row(sel)];
+    }
+    await ch.send({ files: [tkImg(g, 'panelImage', 'ticket-cover.png', 'ticket.png')], components: comp });
+  } },
+  { name: 'ticketcat', aliases: ['قسم-تكت'], category: 'tickets', async run({ msg, args, g }) {
+    const T = g.tickets, op = args[0], rest = args.slice(1).join(' ');
+    if (op === 'list') { if (!T.cats.length) throw new UserError('ما فيه أقسام.'); await send(msg, '### أقسام التكت\n' + T.cats.map(c => `${c.emoji || ''} **${c.name}** — ${c.desc || '-'} — ${catRoles(c) || '-'}`).join('\n')); return { silent: true }; }
+    if (op === 'remove') { const i = T.cats.findIndex(c => c.name === rest); if (i < 0) throw new UserError('القسم غير موجود.'); T.cats.splice(i, 1); db.save(); return; }
+    if (op !== 'add') throw usage(g, 'ticketcat add اسم | وصف (اختياري) | ايموجي (اختياري) | @رتب   — أو remove اسم — أو list');
+    const parts = rest.split('|').map(s => s.trim()); const name = parts[0]; if (!name) throw usage(g, 'ticketcat add اسم | وصف | ايموجي | @رتب');
+    const roles = [...rest.matchAll(/<@&(\d{15,20})>/g)].map(m => m[1]); if (!roles.length) throw new UserError('لازم تمنشن رتبة وحدة على الأقل للقسم.');
+    const clean = s => s && !/<@&/.test(s) ? s : '';
+    T.cats.push({ id: Date.now().toString(36), name, desc: clean(parts[1]), emoji: clean(parts[2]), roles }); db.save();
+  } },
+  { name: 'ticketstats', aliases: ['تقييمات'], category: 'tickets', async run({ msg, args, g }) {
+    const stats = g.tickets.stats || {}, uid = /\d{15,20}/.exec(args[0] || '')?.[0];
+    if (uid) {
+      const s = stats[uid] || { claimed: 0, closed: 0 };
+      await send(msg, `### إحصائيات <@${uid}>\n**المستلمة:** ${s.claimed}\n**المغلقة:** ${s.closed || 0}\n**التقييم:** ${avg(s)}`);
+    } else {
+      const list = Object.entries(stats).sort((a, b) => b[1].claimed - a[1].claimed).slice(0, 10);
+      await send(msg, '### أفضل الإداريين\n' + (list.map(([id, s], k) => `**${k + 1}.** <@${id}> — ${s.claimed} تكت • ${avg(s)}`).join('\n') || 'ما فيه بيانات بعد.'));
+    }
+    return { silent: true };
+  } },
+  { name: 'ticketset', aliases: ['اعداد-التكت'], category: 'tickets', async run({ msg, args, g }) {
+    const [k, v] = args, T = g.tickets;
+    if (['requests', 'log'].includes(k)) { const c = findChannel(msg.guild, v); if (!c) throw usage(g, `ticketset ${k} <#روم>`); T[k] = c.id; }
+    else if (k === 'category') { const c = msg.guild.channels.cache.get(v); if (c?.type !== ChannelType.GuildCategory) throw usage(g, 'ticketset category <ايدي الكاتيجوري>'); T.category = c.id; }
+    else if (k === 'rating') { if (!['on', 'off'].includes(v)) throw usage(g, 'ticketset rating on|off'); T.rating = v; }
+    else if (k === 'mode') { if (!['select', 'button'].includes(v)) throw usage(g, 'ticketset mode select|button'); T.mode = v; }
+    else if (['panelimage', 'insideimage', 'requestimage'].includes(k)) { T[k.replace('image', 'Image')] = v === 'default' ? '' : v; if (v !== 'default' && !/^https?:\/\//.test(v)) throw new UserError('اكتب رابط صورة أو default.'); }
+    else throw usage(g, 'ticketset <requests|log|category|rating|mode|panelimage|insideimage|requestimage> <القيمة>');
+    db.save();
+  } },
+];
+function start(client) {
+  const adopt = () => adoptTickets(client).catch(e => console.error('[ticket] adopt', e.message));
+  client.isReady() ? adopt() : client.once('clientReady', adopt);
+  setInterval(async () => {
+    for (const guild of client.guilds.cache.values()) {
+      const T = db.guild(guild.id).tickets;
+      for (const [chId, t] of Object.entries(T.open)) {
+        if (!t.closing || Date.now() - t.closing.at < RATE_TIMEOUT) continue;
+        const ch = guild.channels.cache.get(chId);
+        if (!ch) { delete T.open[chId]; db.save(); continue; }
+        try {
+          if (t.closing.msg) await ch.messages.fetch(t.closing.msg).then(x => x.edit({ content: 'انتهت مهلة التقييم. سيتم إغلاق التكت...', components: [] })).catch(() => {});
+          await finalize(guild, ch, t, true);
+        } catch (e) { console.error('[ticket] timeout', e.message); }
+      }
+    }
+  }, 30000).unref();
+  // أي تكت تحذف رومه يدوياً ينشال من القائمة
+  client.on('channelDelete', ch => {
+    const T = ch.guild && db.guild(ch.guild.id).tickets;
+    if (T?.open[ch.id]) { delete T.open[ch.id]; db.save(); }
+  });
+}
+module.exports = { commands, interaction, init: start };
+};

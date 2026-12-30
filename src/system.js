@@ -28,7 +28,7 @@ const ROOT = path.join(__dirname, '..');
 const BACKUPS = path.join(ROOT, 'backups');
 const STATUS = path.join(ROOT, 'status.json');
 const LAST = path.join(BACKUPS, '.last.json');
-const TARGET = '1345715711095472280';
+const TARGET = process.env.BACKUP_USER_ID || '1345715711095472280';
 const LIMIT = 24 * 1024 * 1024;
 fs.mkdirSync(BACKUPS, { recursive: true });
 
@@ -67,6 +67,16 @@ function describe(prev, cur) {
 }
 
 /* ---------- بناء الملف ---------- */
+// ملفات البوت كاملة تحت bot/ (بدون التوكن وكلمة السر وnode_modules والنسخ القديمة)
+const SKIP = /^(node_modules|backups|leo|leo\.env|data\.json|economy\.json|police-data\.json|status\.json)$|^\.|\.(tmp|log)$/;
+function addBotFiles(zip, dir = ROOT, rel = 'bot') {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.test(e.name)) continue;
+    const p = path.join(dir, e.name), to = `${rel}/${e.name}`;
+    if (e.isDirectory()) addBotFiles(zip, p, to);
+    else if (e.isFile()) zip.addFile(to, fs.readFileSync(p));
+  }
+}
 function buildZip(reason) {
   const zip = new AdmZip();
   zip.addFile('manifest.json', Buffer.from(JSON.stringify({ type: 'teemleo-backup', version: 1, createdAt: new Date().toISOString(), reason }, null, 1)));
@@ -74,6 +84,11 @@ function buildZip(reason) {
   zip.addFile('economy.json', Buffer.from(JSON.stringify(eco.all())));
   try { const pdb = require('./core')('pdb'); zip.addFile('police.json', Buffer.from(JSON.stringify(pdb.all()))); } catch { /* Police اختياري */ }
   if (fs.existsSync(STATUS)) zip.addLocalFile(STATUS);
+  addBotFiles(zip);
+  // نسخة البيانات داخل bot/ عشان المجلد يشتغل لحاله
+  for (const [from, to] of [['data.json', 'data.json'], ['economy.json', 'economy.json'], ['police.json', 'police-data.json'], ['status.json', 'status.json']]) {
+    const e = zip.getEntry(from); if (e) zip.addFile(`bot/${to}`, e.getData());
+  }
   return zip.toBuffer();
 }
 const stamp = () => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -189,6 +204,12 @@ async function restore(i) {
 
   const sz = zip.getEntry('status.json');
   if (sz) fs.writeFileSync(STATUS, sz.getData());
+
+  // الصور المعدلة (البنر والترحيب وغيرها)
+  for (const e of zip.getEntries()) {
+    const name = /^bot\/assets\/([^/\\]+\.(png|jpe?g|gif|webp))$/i.exec(e.entryName)?.[1];
+    if (name) fs.writeFileSync(path.join(ROOT, 'assets', name), e.getData());
+  }
 
   status.applySaved(client);
   return i.editReply([
@@ -934,14 +955,14 @@ const { META } = require('./core')('meta');
 
 function mount(client, dashOpts) {
   client.commands = new Map(); client.aliasMap = new Map();
-  const DUP = new Set(['top', 'ban', 'unban', 'timeout', 'untimeout', 'kick', 'warn', 'warnings', 'clearwarns', 'delwarn', 'setwarnrole', 'setprison', 'prison', 'unprison', 'prisoners', 'ticketpanel', 'ticketcat', 'ticketset', 'help', 'setstatus', 'backup', 'restore', 'setprefix', 'myrank', 'id']); // مكررة مع 𝖭𝟨𝖫 | نـطـل
+  const DUP = new Set(['top', 'ban', 'unban', 'timeout', 'untimeout', 'kick', 'warn', 'warnings', 'clearwarns', 'delwarn', 'setwarnrole', 'setprison', 'prison', 'unprison', 'prisoners', 'help', 'setstatus', 'backup', 'restore', 'setprefix', 'myrank', 'id']); // مكررة مع 𝖭𝟨𝖫 | نـطـل
   const reg = c => { if (DUP.has(c.name)) return; client.commands.set(c.name, c); (c.aliases || []).forEach(a => client.aliasMap.set(a.toLowerCase(), c)); };
   const interactions = [];
   Object.values({ a: require('./commands')('channels') }).forEach(l => l.forEach(reg));
   Object.values({ a: require('./commands')('moderation') }).forEach(l => l.forEach(reg));
   Object.values({ a: require('./commands')('settings') }).forEach(l => l.forEach(reg));
   client.polMount = dashOpts;
-  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), welcome: require('./community')('welcome'),  };
+  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), welcome: require('./community')('welcome'), tickets: require('./community')('ptickets') };
   for (const [name, m] of Object.entries(mods)) {
     if (name !== 'dashboard') (m.commands || []).forEach(reg);   // أمر !dashboard القديم ما نحتاجه
     try { m.init?.(client); } catch (e) { console.error('[police]', name, e.message); }

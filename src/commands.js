@@ -248,7 +248,6 @@ const autoreply = require('./community')('autoreply');
 const archive = require('./community')('archive');
 const rolecmd = require('./community')('rolecmd');
 const help = $load('help');
-const tickets = require('./community')('tickets');
 const promo = require('./economy')('promo');
 const ranks = require('./economy')('ranks');
 
@@ -341,27 +340,6 @@ const builders = [lineCmd, reactCmd,
       .addChannelOption(o => o.setName('channel').setDescription('الروم (الافتراضي: هذا الروم)').addChannelTypes(...TXT))
       .addStringOption(o => o.setName('category').setDescription('القسم اللي يظهر أول').addChoices(
         { name: 'نقاط', value: 'points' }, { name: 'فويس', value: 'voice' }, { name: 'شات', value: 'chat' }, { name: 'ستريك', value: 'streak' }))),
-
-  new S().setName('ticket').setDescription('نظام التكت').setDefaultMemberPermissions(P.ManageGuild)
-    .addSubcommand(s => s.setName('setup').setDescription('إعدادات التكت')
-      .addChannelOption(o => o.setName('category').setDescription('كاتجوري التكتات').addChannelTypes(ChannelType.GuildCategory))
-      .addChannelOption(o => o.setName('log').setDescription('روم لوق التكتات (النسخة + التقييم)').addChannelTypes(...TXT))
-      .addRoleOption(o => o.setName('staff_role').setDescription('رتبة إدارة عامة تشوف كل الأقسام'))
-      .addBooleanOption(o => o.setName('remove').setDescription('حذف رتبة الإدارة بدل إضافتها'))
-      .addBooleanOption(o => o.setName('rating').setDescription('تقييم الإداري قبل الإغلاق (مفعل افتراضياً)')))
-    .addSubcommand(s => s.setName('cat-add').setDescription('إضافة قسم تكت').addStringOption(name)
-      .addRoleOption(o => o.setName('role').setDescription('رتبة إداريين القسم').setRequired(true))
-      .addStringOption(desc).addStringOption(o => o.setName('emoji').setDescription('ايموجي للزر (اختياري)')))
-    .addSubcommand(s => s.setName('cat-remove').setDescription('حذف قسم').addStringOption(name))
-    .addSubcommand(s => s.setName('cat-list').setDescription('أقسام التكت'))
-    .addSubcommand(s => s.setName('panel').setDescription('نشر لوحة فتح التكت').addChannelOption(o => ch(o))
-      .addStringOption(o => o.setName('title').setDescription('عنوان اللوحة')).addStringOption(o => o.setName('text').setDescription('نص اللوحة'))
-      .addStringOption(o => o.setName('image').setDescription('رابط صورة (اختياري)')))
-    .addSubcommand(s => s.setName('points').setDescription('نقاط الإداريين من التكت')
-      .addIntegerOption(o => o.setName('claim').setDescription('نقاط استلام التكت').setMinValue(0))
-      .addIntegerOption(o => o.setName('per_star').setDescription('نقاط لكل نجمة يعطيها العضو (5 نجوم = ×5)').setMinValue(0)))
-    .addSubcommand(s => s.setName('stats').setDescription('إحصائيات إداري').addUserOption(o => usr(o, false)))
-    .addSubcommand(s => s.setName('staff-top').setDescription('أفضل الإداريين')),
 
   new S().setName('myrank').setDescription('كم باقي لترقيتك'),
 
@@ -501,7 +479,6 @@ async function run(i) {
   }
   if (n === 'myrank') { await i.deferReply({ flags: ui.EPH }); await i.editReply(await ranks.cardPayload(i.guild, i.member)); return true; }
   if (n === 'rank') { await ranks.command(i); return true; }
-  if (n === 'ticket') { await tickets.command(i); return true; }
   if (n === 'promo') { await promo.command(i); return true; }
   if (n === 'points' || n === 'balance') { await eco.command(i); return true; }
   if (n === 'shop' || n === 'task') { await shop.command(i); return true; }

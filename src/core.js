@@ -639,7 +639,7 @@ const defaults = () => ({
   welcome: { channel: null, pos: { x: 592, y: 268, size: 270 }, dm: '', autoroles: [], restore: true },
   autoreplies: [],
   blacklist: { role: null, list: [], exemptUsers: [], exemptRoles: [] },
-  tickets: { mode: 'select', category: null, requests: null, log: null, seq: 0, cats: [], transfers: [], staffRoles: [], open: {}, panelImage: '', insideImage: '', requestImage: '' },
+  tickets: { mode: 'select', category: null, requests: null, log: null, seq: 0, cats: [], transfers: [], staffRoles: [], open: {}, stats: {}, rating: 'on', panelImage: '', insideImage: '', requestImage: '' },
   prison: { role: null, voice: null, jailed: {} },
   autoline: { channels: [], image: '', preset: 'divider' },
   autoreact: {},
@@ -838,6 +838,12 @@ const META = {
   welcomedm: ['welcome', 'رسالة خاصة تنرسل للعضو عند دخوله ({user} {server})', [S('text', 'النص أو off')]],
   autorole: ['welcome', 'رتبة تلقائية عند الدخول (مرة تضيف ومرة تحذف)', [Ro('role', 'الرتبة')]],
   // التكت
+  ticketpanel: ['tickets', 'إرسال لوحة فتح التكت', [Ch('channel', 'الروم (فاضي = الحالي)')]],
+  ticketcat: ['tickets', 'إدارة أقسام التكت (الأسهل من الداشبورد)', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('name', 'اسم القسم', false), Ro('role', 'رتبة القسم', false), S('desc', 'الوصف', false), S('emoji', 'الايموجي', false)],
+    o => o.action === 'add' ? ['add', o.name || '', '|', o.desc || '', '|', o.emoji || '', '|', o.role ? mt.role(o.role) : ''].join(' ').split(/\s+/) : [o.action, ...(o.name || '').split(/\s+/)].filter(Boolean)],
+  ticketstats: ['tickets', 'تقييمات الإداريين من التكت', [U('user', 'الإداري (فاضي = الأفضل)', false)], o => [o.user ? mt.user(o.user) : '']],
+  ticketset: ['tickets', 'إعدادات التكت (روم الطلبات/اللوق/الكاتيجوري/النوع)', [S('key', 'الإعداد', true, { ch: [['rating', 'التقييم on/off'], ['requests', 'روم الطلبات'], ['log', 'روم النسخ'], ['category', 'ايدي الكاتيجوري'], ['mode', 'النوع select/button'], ['panelimage', 'صورة اللوحة'], ['insideimage', 'صورة داخل التكت'], ['requestimage', 'صورة الطلبات']] }), S('value', 'القيمة (روم أو رابط أو ايدي)')],
+    o => [o.key, /^\d{15,20}$/.test(o.value) && ['requests', 'log'].includes(o.key) ? mt.channel(o.value) : o.value]],
   // الأنظمة التلقائية
   autoreply: ['channels', 'الردود التلقائية (مثل بروبوت)', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة رد نصي'], ['addreact', 'إضافة رياكشن'], ['wildcard', 'تبديل: يرد لو الكلمة داخل الرسالة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('trigger', 'الكلمة', false), S('response', 'الرد أو الايموجيات', false)],
     o => [o.action, ...[o.trigger, o.response].filter(Boolean).join(' | ').split(/\s+/)]],

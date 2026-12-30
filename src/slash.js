@@ -68,19 +68,42 @@ const permCmd = new S().setName('صلاحيات').setDescription('تحديد ص�
 
 const rolePerms = (gid, rid) => Object.keys(G(gid)).filter(k => G(gid)[k].includes(rid));
 
-function permPanel(gid, rid) {
-  const have = new Set(rolePerms(gid, rid));
-  const rows = GRANT_GROUPS.map(([title, list], n) => new ActionRowBuilder().addComponents(
-    new StringSelectMenuBuilder().setCustomId(`gr:${rid}:${n}`).setPlaceholder(title)
+// القوائم = الثابتة + باقي أوامر الإدارة (كل ٢٥ في قائمة). perm ما ينعطى عشان ما أحد يرفع صلاحياته بنفسه
+const NO_GRANT = new Set(['perm', 'alias', 'unalias', 'aliases']);
+const PAGE = 3;
+function grantGroups(client) {
+  const more = new Map();
+  for (const c of client.commands.values()) {
+    if (c.public || NO_GRANT.has(c.name) || LABEL[c.name]) continue;
+    const [group, ar] = POLICE[c.name] || ['متفرقة', c.name];
+    if (!more.has(group)) more.set(group, []);
+    more.get(group).push([c.name, ar]);
+  }
+  const out = [...GRANT_GROUPS];
+  for (const [group, list] of more) {
+    for (let k = 0; k < list.length; k += 25) out.push([`${GROUP_DESC[group] || group}${k ? ` ${k / 25 + 1}` : ''}`, Object.fromEntries(list.slice(k, k + 25))]);
+  }
+  return out;
+}
+const labelsOf = client => Object.assign({}, ...grantGroups(client).map(g => g[1]));
+
+function permPanel(client, gid, rid, page = 0) {
+  const have = new Set(rolePerms(gid, rid)), groups = grantGroups(client), labels = labelsOf(client);
+  const pages = Math.ceil(groups.length / PAGE);
+  const rows = groups.slice(page * PAGE, page * PAGE + PAGE).map(([title, list], k) => new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder().setCustomId(`gr:${rid}:${page * PAGE + k}`).setPlaceholder(title)
       .setMinValues(0).setMaxValues(Object.keys(list).length)
       .addOptions(Object.entries(list).map(([value, label]) => ({ label, value, default: have.has(value) })))));
-  const body = `الرتبة: <@&${rid}>\nالصلاحيات الحالية: ${[...have].map(k => LABEL[k] || k).join('، ') || 'ولا شي'}\n\nاختر من القوائم، وينحفظ على طول.`;
+  if (pages > 1) rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`gr:${rid}:page`).setPlaceholder(`صفحة ${page + 1} من ${pages}`)
+    .addOptions(Array.from({ length: pages }, (_, p) => ({ value: String(p), label: `صفحة ${p + 1}`, description: groups.slice(p * PAGE, p * PAGE + PAGE).map(g => g[0]).join('، ').slice(0, 100) })))));
+  const list = [...have].map(k => labels[k] || k).join('، ') || 'ولا شي';
+  const body = `الرتبة: <@&${rid}>\nالصلاحيات الحالية: ${list.length > 1500 ? `${list.slice(0, 1500)}…` : list}\n\nاختر من القوائم، وينحفظ على طول.`;
   return ui().msg(ui().box({ title: 'صلاحيات الرتبة', body, rows, footer: BRAND() }), { eph: true });
 }
 
-function setGroup(gid, rid, n, values) {
+function setGroup(gid, rid, keys, values) {
   const grants = G(gid);
-  for (const key of Object.keys(GRANT_GROUPS[n][1])) {
+  for (const key of keys) {
     const list = (grants[key] || []).filter(x => x !== rid);
     if (values.includes(key)) list.push(rid);
     if (list.length) grants[key] = list; else delete grants[key];
@@ -91,8 +114,14 @@ function setGroup(gid, rid, n, values) {
 async function handle(i) {
   if (!i.memberPermissions?.has(P.Administrator)) return i.reply({ content: 'للأدمن فقط.', flags: EPH });
   const [, rid, n] = i.customId.split(':');
-  setGroup(i.guildId, rid, +n, i.values);
-  const p = permPanel(i.guildId, rid);
+  let page = 0;
+  if (n === 'page') page = +i.values[0];
+  else {
+    const group = grantGroups(i.client)[+n];
+    if (group) setGroup(i.guildId, rid, Object.keys(group[1]), i.values);
+    page = Math.floor(+n / PAGE);
+  }
+  const p = permPanel(i.client, i.guildId, rid, page);
   return i.update({ components: p.components, allowedMentions: { parse: [] } });
 }
 
@@ -101,15 +130,16 @@ async function permRun(i) {
   const sub = i.options.getSubcommand(), role = i.options.getRole('الرتبة');
   if (sub === 'عرض') {
     const roles = [...new Set(Object.values(G(i.guildId)).flat())];
-    const body = roles.map(r => `<@&${r}>: ${rolePerms(i.guildId, r).map(k => LABEL[k] || k).join('، ')}`).join('\n') || 'ما فيه رتب محددة.';
+    const labels = labelsOf(i.client);
+    const body = roles.map(r => `<@&${r}>: ${rolePerms(i.guildId, r).map(k => labels[k] || k).join('، ')}`).join('\n') || 'ما فيه رتب محددة.';
     return i.reply({ ...box(body.slice(0, 3500), 'صلاحيات الرتب'), allowedMentions: { parse: [] } });
   }
   if (role.id === i.guildId || role.managed) return i.reply(box('ما تنفع @everyone ولا رتب البوتات.'));
   if (sub === 'مسح') {
-    GRANT_GROUPS.forEach((_, n) => setGroup(i.guildId, role.id, n, []));
+    setGroup(i.guildId, role.id, Object.keys(G(i.guildId)), []);
     return i.reply({ ...box(`تم مسح صلاحيات <@&${role.id}>.`), allowedMentions: { parse: [] } });
   }
-  return i.reply({ ...permPanel(i.guildId, role.id), allowedMentions: { parse: [] } });
+  return i.reply({ ...permPanel(i.client, i.guildId, role.id), allowedMentions: { parse: [] } });
 }
 
 /* ================= الاختصارات ================= */
@@ -256,9 +286,16 @@ const EXTRA = {
   },
 };
 const optsOf = c => EXTRA[c.name]?.opts || c.opts || [];
+add('تكت-police', [
+  ['ticketpanel', 'لوحة', 'إرسال لوحة فتح تكت Police'],
+  ['ticketcat', 'قسم', 'إضافة وحذف أقسام تكت Police'],
+  ['ticketstats', 'تقييمات', 'تقييمات الإداريين من التكت'],
+  ['ticketset', 'إعداد', 'إعدادات تكت Police'],
+]);
+
 const GROUP_DESC = {
   'اعضاء': 'إدارة الأعضاء', 'رتب': 'الرتب', 'رومات': 'الرومات والرسائل', 'صوت': 'أوامر الفويس', 'تلقائي': 'الأنظمة التلقائية',
-  'حماية': 'الحماية', 'ترحيب': 'الترحيب', 'اعدادات': 'الإعدادات', 'متفرقة': 'أوامر متفرقة',
+  'حماية': 'الحماية', 'ترحيب': 'الترحيب', 'اعدادات': 'الإعدادات', 'تكت-police': 'تكت Police', 'متفرقة': 'أوامر متفرقة',
 };
 // مغطاة بأوامر سلاش ثانية (/اختصار و /صلاحيات)
 const COVERED = new Set(['alias', 'unalias', 'aliases', 'perm']);
@@ -386,7 +423,7 @@ const SECTIONS = [
   ['الرومات والرسائل', 'chat', ['رومات', 'صوت', 'sticky', 'map', 'خريطه']],
   ['الأنظمة التلقائية', 'gear', ['تلقائي', 'خط', 'رياكشن', 'autoreply', 'archive']],
   ['النقاط والتوب والمتجر', 'flame', ['نقاط', 'توب', 'balance', 'points', 'top', 'eco', 'shop', 'task', 'promo']],
-  ['رتب الإداريين والتكت', 'ticket', ['ticket', 'rank', 'myrank', 'apply']],
+  ['رتب الإداريين والتكت', 'ticket', ['ticketpanel', 'ticketcat', 'ticketset', 'ticketstats', 'rank', 'myrank', 'apply']],
   ['الرومات المؤقتة', 'speaker', ['setup', 'music', 'tempban']],
   ['الحماية والترحيب', 'shield', ['حماية', 'ترحيب']],
   ['الإعدادات', 'gear', ['اعدادات', 'اختصار', 'prefix', 'social', 'حالة', 'backup', 'restore', 'help', 'الاوامر']],
