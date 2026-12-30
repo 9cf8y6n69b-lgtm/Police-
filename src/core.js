@@ -402,15 +402,13 @@ const PODIUM = [
   { pill: '#d5dbe4', ring: '#cfd6e0', text: '#1d2633' },
   { pill: '#e58a3c', ring: '#d9792c', text: '#2b1500' },
 ];
-function flake(x, cx, cy, r, a = 1, color = '#cfe3ff') {
-  x.save(); x.globalAlpha = a; x.strokeStyle = color; x.lineWidth = Math.max(1.2, r / 14); x.lineCap = 'round'; x.translate(cx, cy);
-  for (let k = 0; k < 6; k++) {
-    x.rotate(Math.PI / 3); x.beginPath();
-    x.moveTo(0, 0); x.lineTo(0, -r);
-    x.moveTo(0, -r * 0.55); x.lineTo(r * 0.22, -r * 0.8); x.moveTo(0, -r * 0.55); x.lineTo(-r * 0.22, -r * 0.8);
-    x.stroke();
-  }
-  x.restore();
+// صورة البنر تغطي الكرت كامل (قص من الأطراف) وعليها تعتيم
+let bannerImg;
+async function banner(x, W, H, dim) {
+  bannerImg ||= await loadImage(path.join(__dirname, '..', 'assets', 'level-banner.png'));
+  const k = Math.max(W / bannerImg.width, H / bannerImg.height), w = bannerImg.width * k, h = bannerImg.height * k;
+  x.drawImage(bannerImg, (W - w) / 2, (H - h) / 2, w, h);
+  x.fillStyle = `rgba(8,8,10,${dim})`; x.fillRect(0, 0, W, H);
 }
 const iconCache = new Map();
 async function iconImg(name, color) {
@@ -419,32 +417,20 @@ async function iconImg(name, color) {
   return iconCache.get(k);
 }
 
-async function topCard({ title, subtitle, rows, cols = [], season = '', note = '' }, { animated = false } = {}) {
+async function topCard({ title, subtitle, rows, cols = [], note = '' }) {
   const W = 900, H = 700;
   const base = createCanvas(W, H), x = base.getContext('2d');
 
-  // الخلفية
-  const bg = x.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0c2644'); bg.addColorStop(0.62, '#10243a'); bg.addColorStop(1, '#2a2a26');
-  x.fillStyle = bg; x.fillRect(0, 0, W, H);
-  const glow = x.createRadialGradient(W * 0.85, H * 0.95, 10, W * 0.85, H * 0.95, 380);
-  glow.addColorStop(0, 'rgba(214,170,80,0.22)'); glow.addColorStop(1, 'rgba(214,170,80,0)');
-  x.fillStyle = glow; x.fillRect(0, 0, W, H);
-  for (let k = 0; k < 70; k++) {
-    x.globalAlpha = 0.15 + (k % 5) * 0.06; x.fillStyle = '#ffffff';
-    x.beginPath(); x.arc((k * 173) % W, (k * 97 + 31) % H, 0.8 + (k % 3) * 0.5, 0, Math.PI * 2); x.fill();
-  }
-  x.globalAlpha = 1;
-  flake(x, 40, 130, 34, 0.18); flake(x, W - 32, 124, 40, 0.18); flake(x, W - 40, H - 56, 36, 0.14); flake(x, 26, H - 86, 30, 0.14);
+  // الخلفية: بنر السيرفر
+  await banner(x, W, H, 0.66);
 
   // العنوان
   x.textBaseline = 'middle'; x.textAlign = 'center';
   x.fillStyle = GOLD; x.font = `bold 40px ${FONT}`; x.fillText(title, W / 2, 46);
   x.strokeStyle = 'rgba(242,213,139,0.35)'; x.lineWidth = 1.5; x.beginPath();
   x.moveTo(W / 2 - 250, 76); x.lineTo(W / 2 - 16, 76); x.moveTo(W / 2 + 16, 76); x.lineTo(W / 2 + 250, 76); x.stroke();
-  flake(x, W / 2, 76, 9, 0.95);
+  x.fillStyle = GOLD; x.beginPath(); x.arc(W / 2, 76, 4, 0, Math.PI * 2); x.fill();
   x.fillStyle = MUTED; x.font = `15px ${FONT}`; x.fillText(clean(subtitle, ''), W / 2, 98);
-  x.textAlign = 'left'; if (season) { x.fillStyle = GOLD; x.font = `bold 12px ${FONT}`; x.fillText(season, 22, 24); }
   x.textAlign = 'right'; x.fillStyle = MUTED; x.font = `12px ${FONT}`; x.fillText(note, W - 22, 24);
 
   const imgs = await Promise.all(rows.slice(0, 10).map(r => avatarOf(r.avatar)));
@@ -510,25 +496,6 @@ async function topCard({ title, subtitle, rows, cols = [], season = '', note = '
     y += 42;
   }
 
-  if (animated) {
-    try {
-      const GIF = require('gif-encoder-2');
-      const enc = new GIF(W, H, 'neuquant', false);
-      enc.setDelay(140); enc.setRepeat(0); enc.setQuality(25); enc.start();
-      const c = createCanvas(W, H), cx = c.getContext('2d');
-      const F = 10, ps = Array.from({ length: 26 }, (_, k) => ({ x: (k * 97) % W, y: (k * 131) % H, s: 1.4 + (k % 3), sp: 1 + (k % 2), a: 0.35 + (k % 4) * 0.1 }));
-      for (let f = 0; f < F; f++) {
-        cx.drawImage(base, 0, 0);
-        for (const p of ps) {
-          const py = (p.y + (f / F) * H * p.sp) % H, px = p.x + Math.sin((f / F) * Math.PI * 2 + p.x) * 9;
-          cx.globalAlpha = p.a; cx.fillStyle = '#ffffff'; cx.beginPath(); cx.arc(px, py, p.s, 0, Math.PI * 2); cx.fill();
-        }
-        cx.globalAlpha = 1; enc.addFrame(cx);
-      }
-      enc.finish();
-      return { buffer: enc.out.getData(), ext: 'gif' };
-    } catch (e) { console.error('[gif]', e.message); }
-  }
   return { buffer: base.toBuffer('image/png'), ext: 'png' };
 }
 
@@ -606,7 +573,7 @@ function punishIcon(kind) {
   return (_pi[kind] = c.toBuffer('image/png'));
 }
 
-module.exports = { roomCard, topCard, rankCard, punishIcon, fmt, clean };
+module.exports = { roomCard, topCard, rankCard, punishIcon, fmt, clean, banner };
 };
 
 /* ================= pdb ================= */
@@ -825,6 +792,7 @@ const META = {
   // الحماية
   protect: ['protection', 'تشغيل أو إيقاف نوع حماية', [S('feature', 'نوع الحماية', true, { ch: ST }), S('state', 'التشغيل', true, { ch: [['on', 'تشغيل'], ['off', 'إيقاف']] })]],
   badword: ['protection', 'إضافة/حذف/عرض الكلمات الممنوعة', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('word', 'الكلمة', false)]],
+  linkallow: ['protection', 'استثناء رتبة أو رابط من منع الروابط', [Ro('role', 'الرتبة', false), S('link', 'رابط أو دومين أو list', false)]],
   exempt: ['protection', 'استثناء رتبة أو روم من الحماية (مرة تضيف ومرة تحذف)', [Ro('role', 'الرتبة', false), Ch('channel', 'الروم')]],
   // السجن والبلاك ليست
   setblacklist: ['jail', 'تجهيز رتبة البلاك ليست وإخفاء كل الرومات عنها', [Ro('role', 'رتبة موجودة (فاضي = ينشئ جديدة)', false)]],
@@ -841,12 +809,19 @@ const META = {
   ticketpanel: ['tickets', 'إرسال لوحة فتح التكت', [Ch('channel', 'الروم (فاضي = الحالي)')]],
   ticketcat: ['tickets', 'إدارة أقسام التكت (الأسهل من الداشبورد)', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('name', 'اسم القسم', false), Ro('role', 'رتبة القسم', false), S('desc', 'الوصف', false), S('emoji', 'الايموجي', false)],
     o => o.action === 'add' ? ['add', o.name || '', '|', o.desc || '', '|', o.emoji || '', '|', o.role ? mt.role(o.role) : ''].join(' ').split(/\s+/) : [o.action, ...(o.name || '').split(/\s+/)].filter(Boolean)],
+  r: ['info', 'بطاقة مستواك وترتيبك', [U('user', 'العضو', false)]],
+  levelsetup: ['settings', 'إنشاء رتب المستويات ومميزاتها', [Ch('channel', 'روم الإدارة اللي يدخله VIP')]],
+  levelrole: ['settings', 'ربط رتبة موجودة بمستوى', [S('level', 'المستوى', true, { ch: [['0', '0'], ['15', '15'], ['30', '30'], ['60', '60'], ['100', '100']] }), Ro('role', 'الرتبة')]],
+  levelchannel: ['settings', 'تحديد روم شوف المستوى', [Ch('channel', 'الروم (فاضي = كل الرومات)')], o => [o.channel ? mt.channel(o.channel) : 'off']],
+  levelinfo: ['settings', 'إرسال تعليمات المستويات Teem N6l', [Ch('channel', 'الروم (فاضي = الحالي)')]],
+  ticketupdate: ['tickets', 'تحديث لوحة التكت المرسلة (الأقسام والصور)', [Ch('channel', 'روم اللوحة (فاضي = كل اللوحات)')]],
   ticketstats: ['tickets', 'تقييمات الإداريين من التكت', [U('user', 'الإداري (فاضي = الأفضل)', false)], o => [o.user ? mt.user(o.user) : '']],
   ticketset: ['tickets', 'إعدادات التكت (روم الطلبات/اللوق/الكاتيجوري/النوع)', [S('key', 'الإعداد', true, { ch: [['rating', 'التقييم on/off'], ['requests', 'روم الطلبات'], ['log', 'روم النسخ'], ['category', 'ايدي الكاتيجوري'], ['mode', 'النوع select/button'], ['panelimage', 'صورة اللوحة'], ['insideimage', 'صورة داخل التكت'], ['requestimage', 'صورة الطلبات']] }), S('value', 'القيمة (روم أو رابط أو ايدي)')],
     o => [o.key, /^\d{15,20}$/.test(o.value) && ['requests', 'log'].includes(o.key) ? mt.channel(o.value) : o.value]],
   // الأنظمة التلقائية
   autoreply: ['channels', 'الردود التلقائية (مثل بروبوت)', [S('action', 'الإجراء', true, { ch: [['add', 'إضافة رد نصي'], ['addreact', 'إضافة رياكشن'], ['wildcard', 'تبديل: يرد لو الكلمة داخل الرسالة'], ['remove', 'حذف'], ['list', 'عرض']] }), S('trigger', 'الكلمة', false), S('response', 'الرد أو الايموجيات', false)],
     o => [o.action, ...[o.trigger, o.response].filter(Boolean).join(' | ').split(/\s+/)]],
+  replyrole: ['channels', 'تحديد رتبة يرد عليها الرد التلقائي', [S('trigger', 'كلمة الرد مثل .sd'), Ro('role', 'الرتبة (فاضي = عرض)', false)]],
   autoline: ['channels', 'تفعيل الخط التلقائي في روم (مرة تفعل ومرة تعطل)', [Ch('channel', 'الروم', true)]],
   setline: ['channels', 'تغيير صورة الخط (رابط أو default)', [S('url', 'الرابط أو default')]],
   autoreact: ['channels', 'رياكشن تلقائي في روم', [Ch('channel', 'الروم', true), S('type', 'متى يتفاعل', true, { ch: [['text', 'رسائل نصية'], ['image', 'صور وفيديو'], ['all', 'الكل'], ['off', 'إيقاف']] }), S('emojis', 'الايموجيات', false)],
@@ -1017,6 +992,13 @@ const { v2 } = $load('utils');
 
 const norm = s => s.toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/(.)\1{2,}/g, '$1');
 const INVITE = /(discord\.gg|discord(app)?\.com\/invite)\/[\w-]+/i, LINK = /https?:\/\/[^\s]+/gi;
+const INVITES = new RegExp(INVITE.source, 'gi');
+// الرابط مسموح لو دومينه (أو مساره) موجود بالقائمة، مو مجرد إن النص يحتويه
+const parts = s => { try { const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s); return [u.hostname.replace(/^www\./, ''), u.pathname.replace(/\/+$/, '')]; } catch { return null; } };
+const linkAllowed = (link, list) => {
+  const l = parts(link.replace(/[)\]>*_~|`'".,!?،؟]+$/, ''));
+  return !!l && list.some(d => { const a = parts(d.trim()); return a && (l[0] === a[0] || l[0].endsWith('.' + a[0])) && (!a[1] || l[1] === a[1] || l[1].startsWith(a[1] + '/')); });
+};
 const spam = new Map(), last = new Map(), imgs = new Map();
 const owners = (process.env.OWNER_IDS || '').split(',').map(s => s.trim());
 setInterval(() => { const n = Date.now(); for (const [k, v] of imgs) if (n - v.t > 60000) imgs.delete(k); }, 30000).unref();
@@ -1040,10 +1022,11 @@ module.exports = client => {
     if (p.exemptChannels.includes(msg.channelId) || msg.member.roles.cache.some(r => p.exemptRoles.includes(r.id))) return;
     const text = msg.content || '', key = msg.guildId + msg.author.id, now = Date.now();
 
-    if (p.invites.on && INVITE.test(text)) return punish(msg, 'ممنوع نشر روابط الدعوات.');
-    if (p.links.on) {
-      const ls = text.match(LINK) || [];
-      if (ls.some(l => !p.links.allow.some(d => l.includes(d)))) return punish(msg, 'ممنوع إرسال الروابط الخارجية.');
+    // الرتب المستثناة من الروابط تتخطى فحص الروابط والدعوات فقط (باقي الحماية تشملها)
+    if (!msg.member.roles.cache.some(r => (p.links.exemptRoles || []).includes(r.id))) {
+      const bad = l => !linkAllowed(l, p.links.allow);
+      if (p.invites.on && (text.match(INVITES) || []).some(bad)) return punish(msg, 'ممنوع نشر روابط الدعوات.');
+      if (p.links.on && (text.match(LINK) || []).some(bad)) return punish(msg, 'ممنوع إرسال الروابط الخارجية.');
     }
     if (p.badwords.on && p.badwords.list.length) {
       const t = norm(text);

@@ -465,14 +465,6 @@ const CATS = {
   streak: { title: 'TOP 10 STREAK', sub: 'Streak Leaderboard', ar: 'أعلى ستريك', cols: ['STREAK', 'BEST', 'POINTS'], stats: u => [`${u.streak} days`, `${u.best} days`, num(u.points)] },
 };
 
-// موسمي: يظهر فقط وقت الأعياد (توقيت الرياض)
-function season() {
-  const d = new Date(Date.now() + 3 * 3600e3), m = d.getUTCMonth() + 1, day = d.getUTCDate();
-  if (m === 12 && day >= 15) return 'MERRY CHRISTMAS';
-  if (m === 1 && day <= 3) return 'HAPPY NEW YEAR';
-  return '';
-}
-
 async function render(client, guild, cat, animated, live = false) {
   const C = CATS[cat], list = eco.top(guild.id, cat, 10), best = list[0]?.v || 1;
   const rows = await Promise.all(list.map(async r => {
@@ -483,7 +475,7 @@ async function render(client, guild, cat, animated, live = false) {
       stats: C.stats(u).map(value => ({ value })),
     };
   }));
-  return cards.topCard({ title: C.title, subtitle: `${C.sub} • ${BRAND}`, rows, cols: C.cols, season: season(), note: live ? 'Updates every 2 min' : BRAND }, { animated });
+  return cards.topCard({ title: C.title, subtitle: `${C.sub} • ${BRAND}`, rows, cols: C.cols, note: live ? 'Updates every 2 min' : BRAND }, { animated });
 }
 
 function payload(img, withFooter = true) {
@@ -990,9 +982,9 @@ $f.xp = module => {
 // نظام XP: كتابي + فويس + بطاقة تنرسل لما تكتب id
 const path = require('path');
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
-const { AttachmentBuilder } = require('discord.js');
+const { AttachmentBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const db = require('./core')('pdb');
-const { UserError, idOf, getMember, ASSETS } = require('./core')('utils');
+const { UserError, idOf, getMember, findRole, findChannel, usage, send } = require('./core')('utils');
 GlobalFonts.registerFromPath(path.join(__dirname, '..', 'fonts', 'DejaVuSans.ttf'), 'TeemLeo');
 
 const user = (g, id) => (g.xp[id] ||= { chat: 0, voice: 0 });
@@ -1001,68 +993,160 @@ function level(total) {
   while (total >= need) { total -= need; lv++; need = 100 + lv * 50; }
   return { lv, cur: total, need };
 }
-const hex = (r, g, b) => '#' + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 const fetchImg = async url => loadImage(Buffer.from(await (await fetch(url)).arrayBuffer()));
 
-// لون السيرفر: من setecolor، واذا ما تحدد ياخذه من ايقونة السيرفر
-async function serverColor(guild, g) {
-  if (g.color) return g.color;
-  try {
-    const c = createCanvas(32, 32), x = c.getContext('2d');
-    x.drawImage(await fetchImg(guild.iconURL({ extension: 'png', size: 64 })), 0, 0, 32, 32);
-    const d = x.getImageData(0, 0, 32, 32).data; let R = 0, G = 0, B = 0, W = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const w = (Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2])) ** 2;
-      R += d[i] * w; G += d[i + 1] * w; B += d[i + 2] * w; W += w;
-    }
-    if (W) return hex(R / W, G / W, B / W);
-  } catch {}
-  return '#ffffff';
+// ترتيب العضو حسب مجموع XP
+function position(g, id) {
+  const total = u => (u?.chat || 0) + (u?.voice || 0), mine = total(g.xp[id]);
+  return 1 + Object.entries(g.xp).filter(([k, u]) => k !== id && total(u) > mine).length;
 }
 
 async function drawCard(member, g) {
   const c = createCanvas(1000, 360), x = c.getContext('2d');
-  const color = await serverColor(member.guild, g), u = user(g, member.id), l = level(u.chat + u.voice);
+  const u = user(g, member.id), l = level(u.chat + u.voice);
   const box = (bx, by, w, h, r, fill) => { x.beginPath(); x.roundRect(bx, by, w, h, r); x.fillStyle = fill; x.fill(); };
   const write = (t, tx, ty, size, fill = '#fff', align = 'left', max) => { x.font = `${size}px TeemLeo`; x.fillStyle = fill; x.textAlign = align; x.fillText(t, tx, ty, max); };
 
-  box(0, 0, 1000, 360, 36, '#101013');
-  const grad = x.createLinearGradient(0, 0, 1000, 360);
-  grad.addColorStop(0, color + '66'); grad.addColorStop(0.65, color + '00');
-  box(0, 0, 1000, 360, 36, grad);
+  // الخلفية: بنر السيرفر وعليه تعتيم عشان الكلام يبان
+  x.save(); x.beginPath(); x.roundRect(0, 0, 1000, 360, 36); x.clip();
+  await require('./core')('cards').banner(x, 1000, 360, 0.62);
+  x.restore();
 
-  // الصورة
   x.save(); x.beginPath(); x.arc(170, 180, 120, 0, Math.PI * 2); x.clip();
   x.fillStyle = '#222'; x.fillRect(50, 60, 240, 240);
   try { x.drawImage(await fetchImg(member.displayAvatarURL({ extension: 'png', forceStatic: true, size: 256 })), 50, 60, 240, 240); } catch {}
   x.restore();
-  x.beginPath(); x.arc(170, 180, 126, 0, Math.PI * 2); x.lineWidth = 8; x.strokeStyle = color; x.stroke();
+  x.beginPath(); x.arc(170, 180, 126, 0, Math.PI * 2); x.lineWidth = 8; x.strokeStyle = '#e8e8ec'; x.stroke();
 
-  // شريط XP فوق الاسم
-  write(`LEVEL ${l.lv}`, 330, 65, 30, color);
-  write(`${l.cur} / ${l.need} XP`, 950, 65, 26, '#c9c9d0', 'right');
-  box(330, 82, 620, 30, 15, '#2a2a31');
-  if (l.cur) box(330, 82, Math.max(30, 620 * l.cur / l.need), 30, 15, color);
-  // الاسم
+  write(`LEVEL ${l.lv}`, 330, 65, 30);
+  write(`${l.cur} / ${l.need} XP`, 950, 65, 26, '#e0e0e6', 'right');
+  box(330, 82, 620, 30, 15, 'rgba(255,255,255,0.18)');
+  if (l.cur) box(330, 82, Math.max(30, 620 * l.cur / l.need), 30, 15, '#f2f2f5');
   write(member.displayName, 330, 180, 48, '#fff', 'left', 620);
-  // فويس وجنبه شات
-  [['VOICE XP', u.voice, 330], ['CHAT XP', u.chat, 650]].forEach(([t, v, bx]) => {
-    box(bx, 220, 300, 100, 22, '#1c1c22'); box(bx, 244, 7, 52, 4, color);
-    write(t, bx + 28, 258, 22, '#9a9aa5'); write(String(v), bx + 28, 300, 38);
+  [['RANK', `#${position(g, member.id)}`, 330], ['VOICE XP', u.voice, 540], ['CHAT XP', u.chat, 750]].forEach(([t, v, bx]) => {
+    box(bx, 220, 200, 100, 22, 'rgba(10,10,12,0.72)'); box(bx, 244, 7, 52, 4, '#e8e8ec');
+    write(t, bx + 26, 258, 22, '#b4b4be'); write(String(v), bx + 26, 300, 38, '#fff', 'left', 160);
   });
-  return new AttachmentBuilder(await c.encode('png'), { name: 'id.png' });
+  return new AttachmentBuilder(await c.encode('png'), { name: 'level.png' });
 }
+
+/* ---------- رتب المستويات ---------- */
+const TIERS = [
+  { min: 0, name: 'Member', perms: [] },
+  { min: 15, name: 'Active Member', perms: ['ChangeNickname'] },
+  { min: 30, name: 'Elite Member', perms: ['ChangeNickname', 'MoveMembers'] },
+  { min: 60, name: 'Legend Member', perms: ['ChangeNickname', 'MoveMembers'] },
+  { min: 100, name: 'N6L VIP', perms: ['ChangeNickname', 'MoveMembers', 'MuteMembers', 'DeafenMembers'] },
+];
+const cfg = g => { g.levels ||= {}; g.levels.roles ||= {}; return g.levels; };
+
+// العضو ياخذ رتبة مستواه بس، وتنشال رتب المستويات الثانية
+const syncing = new Set();
+async function syncRoles(member, g) {
+  const ids = cfg(g).roles, key = member.guild.id + member.id;
+  if (!Object.keys(ids).length || syncing.has(key)) return;
+  const u = user(g, member.id), lv = level(u.chat + u.voice).lv;
+  const want = ids[[...TIERS].reverse().find(t => lv >= t.min).min];
+  const add = want && member.guild.roles.cache.has(want) && !member.roles.cache.has(want);
+  const drop = Object.values(ids).filter(r => r !== want && member.roles.cache.has(r));
+  if (!add && !drop.length) return;
+  syncing.add(key);
+  try { if (add) await member.roles.add(want, 'رتبة المستوى'); if (drop.length) await member.roles.remove(drop, 'رتبة المستوى'); }
+  catch (e) { console.error('[levels]', e.message); }
+  finally { syncing.delete(key); }
+}
+
+async function setup(guild, g, adminChannel) {
+  const L = cfg(g), notes = [];
+  for (const t of TIERS) {
+    let role = guild.roles.cache.get(L.roles[t.min]) || guild.roles.cache.find(r => r.name === t.name && !r.managed);
+    try {
+      role ||= await guild.roles.create({ name: t.name, permissions: [], reason: 'رتب المستويات' });
+      L.roles[t.min] = role.id;
+      const bits = t.perms.map(p => PermissionFlagsBits[p]);
+      if (bits.some(b => !role.permissions.has(b))) await role.setPermissions(role.permissions.add(bits), 'مميزات المستوى');
+    } catch (e) { notes.push(`${t.name}: ${e.message}`); }
+  }
+  if (adminChannel && L.roles[100]) await adminChannel.permissionOverwrites.edit(L.roles[100], { ViewChannel: true }).catch(e => notes.push(`روم الإدارة: ${e.message}`));
+  db.save(); return notes;
+}
+
+function infoMessage(guild, g) {
+  const ch = cfg(g).channel;
+  const block = (n, t, range, about, feats) => `**${n} — ${t}**\nLEVEL ${range}\n${about}\nالمميزات:\n${feats.map(f => `• ${f}`).join('\n')}`;
+  const color = 'اختيار لون الاسم.', nick = 'تغيير الاسم.', pull = 'سحب الأعضاء في الرومات الصوتية.';
+  const text = [
+    '**أولاً: الرتب الأساسية**',
+    block('01', 'Member', '0–14', 'الرتبة الأساسية لجميع الأعضاء الجدد.', [color]),
+    block('02', 'Active Member', '15–29', 'للأعضاء النشطين والمتفاعلين.', [color, nick]),
+    block('03', 'Elite Member', '30–59', 'للأعضاء المميزين.', [color, nick, pull]),
+    block('04', 'Legend Member', '60–99', 'للأعضاء أصحاب التفاعل العالي.', [color, nick, pull, 'تغيير البادج.']),
+    block('05', 'N6L VIP', '100', 'لأصحاب المستوى 100.', [color, nick, pull, 'إعطاء ميوت.', 'إعطاء دفن (Deafen).', 'صلاحية دخول الإدارة.']),
+    '**ثانياً: الرتب الأسبوعية**\nرتب أسبوعية تُمنح للأعضاء الأكثر تفاعلاً ونشاطاً، ويتم اختيار المستحقين ومنحهم الرتب من قبل الإدارة.',
+    '**ثالثاً: الشروط والأحكام**\n' + [
+      'يُمنع استخدام الصلاحيات الممنوحة بشكل سلبي أو إساءة استخدامها، أو استخدامها للإزعاج أو الإضرار بالأعضاء.',
+      'يحق للإدارة سحب الصلاحيات في حال إساءة استخدامها.',
+      'الرتب والمميزات والصلاحيات قابلة للتعديل والتطوير والتحديث مستقبلاً حسب ما تراه الإدارة مناسباً.',
+      'يحق للإدارة إضافة مميزات جديدة أو تعديل الصلاحيات وشروط الحصول على الرتب.',
+      'جميع الرتب والصلاحيات تخضع لتنظيم وإشراف إدارة Teem N6l.',
+    ].map(x => `• ${x}`).join('\n'),
+    'تنويه: الحصول على أي رتبة أو صلاحية يعني الالتزام باستخدامها بالشكل الصحيح والمحافظة على بيئة المجتمع وتنظيمه.',
+    `لمعرفة المستوى اكتب **/r**${ch ? ` في <#${ch}>` : ''}`,
+  ].join('\n\n');
+  const icon = guild.iconURL({ extension: 'png', size: 256 });
+  const embed = new EmbedBuilder().setColor(0xd0d0d6).setAuthor({ name: 'Teem N6l', ...(icon ? { iconURL: icon } : {}) })
+    .setTitle('نظام المستويات والرتب – Teem N6l').setDescription(text);
+  if (icon) embed.setThumbnail(icon);
+  return { embeds: [embed], allowedMentions: { parse: [] } };
+}
+
+const wrongRoom = (g, channelId) => { const c = cfg(g).channel; return c && c !== channelId ? `شوف مستواك في <#${c}>` : null; };
 
 async function sendCard(msg, g, id) {
+  const wrong = wrongRoom(g, msg.channelId);
+  if (wrong) throw new UserError(wrong);
   const m = id ? await getMember(msg.guild, id) : msg.member;
   if (!m) throw new UserError('ما لقيت العضو.');
-  await msg.channel.send({ files: [await drawCard(m, g)] });
+  await msg.reply({ files: [await drawCard(m, g)], allowedMentions: { parse: [], repliedUser: false } });
 }
 
-const commands = [{ name: 'id', aliases: ['ايدي', 'rank', 'xp'], category: 'info', public: true, async run({ msg, args, g }) {
-  await sendCard(msg, g, idOf(args[0]));
-  return { silent: true };
-} }];
+// أمر السلاش /r
+async function slash(i) {
+  const g = db.guild(i.guildId), wrong = wrongRoom(g, i.channelId);
+  if (wrong) return i.reply({ content: wrong, flags: MessageFlags.Ephemeral });
+  await i.deferReply();
+  const m = await getMember(i.guild, i.options.getUser('العضو')?.id || i.user.id);
+  if (!m) return i.editReply('ما لقيت العضو.');
+  await i.editReply({ files: [await drawCard(m, g)] });
+}
+
+const commands = [
+  { name: 'r', aliases: ['مستوى', 'مستواي'], category: 'info', public: true, async run({ msg, args, g }) {
+    await sendCard(msg, g, idOf(args[0]));
+    return { silent: true };
+  } },
+  { name: 'levelsetup', aliases: ['تجهيز-المستويات'], category: 'settings', async run({ msg, args, g }) {
+    const ch = args[0] ? findChannel(msg.guild, args[0]) : null;
+    if (args[0] && !ch) throw usage(g, 'levelsetup [#روم الإدارة]');
+    const notes = await setup(msg.guild, g, ch);
+    await send(msg, `**رتب المستويات**\n${TIERS.map(t => `LEVEL ${t.min}+ ← ${cfg(g).roles[t.min] ? `<@&${cfg(g).roles[t.min]}>` : 'ما انعملت'}`).join('\n')}${notes.length ? `\n\nمشاكل:\n${notes.join('\n')}` : ''}`);
+    return { silent: true };
+  } },
+  { name: 'levelrole', aliases: ['رتبة-مستوى'], category: 'settings', async run({ msg, args, g }) {
+    const min = +args[0], role = findRole(msg.guild, args.slice(1).join(' '));
+    if (!TIERS.some(t => t.min === min) || !role || role.managed) throw usage(g, 'levelrole <0|15|30|60|100> <@رتبة>');
+    cfg(g).roles[min] = role.id; db.save();
+  } },
+  { name: 'levelchannel', aliases: ['روم-المستوى'], category: 'settings', async run({ msg, args, g }) {
+    const off = ['off', 'الكل'].includes(args[0]), ch = findChannel(msg.guild, args[0]);
+    if (!off && !ch) throw usage(g, 'levelchannel <#روم | off>');
+    cfg(g).channel = off ? null : ch.id; db.save();
+  } },
+  { name: 'levelinfo', aliases: ['تعليمات-المستويات', 'تعليمات'], category: 'settings', async run({ msg, args, g }) {
+    const ch = findChannel(msg.guild, args[0]) || msg.channel;
+    await ch.send(infoMessage(msg.guild, g));
+  } },
+];
 
 const cool = new Map();
 function init(client) {
@@ -1071,21 +1155,23 @@ function init(client) {
     const g = db.guild(msg.guildId), key = msg.guildId + msg.author.id;
     if (Date.now() - (cool.get(key) || 0) > 60000) {
       cool.set(key, Date.now()); user(g, msg.author.id).chat += 15 + Math.floor(Math.random() * 11); db.save();
+      await syncRoles(msg.member, g);
     }
-    // بدون بادئة: id  أو  id @عضو
-    const m = /^(?:id|ايدي)(?:\s+(\S+))?$/i.exec(msg.content.trim());
-    if (m && (!m[1] || idOf(m[1]))) await sendCard(msg, g, idOf(m[1])).catch(e => console.error('[id]', e));
+    // بدون بادئة: id أو r أو /r (مع منشن اختياري)
+    const m = /^(?:id|ايدي|r|\/r)(?:\s+(\S+))?$/i.exec(msg.content.trim());
+    if (m && (!m[1] || idOf(m[1])) && !wrongRoom(g, msg.channelId)) await sendCard(msg, g, idOf(m[1])).catch(e => console.error('[level]', e.message));
   });
   // XP الفويس: كل دقيقة، لازم شخصين على الأقل وما يكون دافن
   setInterval(() => client.guilds.cache.forEach(guild => {
-    const g = db.guild(guild.id); let changed = false;
+    const g = db.guild(guild.id), earned = [];
     guild.channels.cache.filter(c => c.isVoiceBased() && c.id !== guild.afkChannelId).forEach(ch => {
       const people = ch.members.filter(m => !m.user.bot);
       if (people.size < 2) return;
-      people.filter(m => !m.voice.deaf).forEach(m => { user(g, m.id).voice += 10; changed = true; });
+      people.filter(m => !m.voice.deaf).forEach(m => { user(g, m.id).voice += 10; earned.push(m); });
     });
-    if (changed) db.save();
+    if (earned.length) db.save();
+    earned.forEach(m => syncRoles(m, g));
   }), 60000).unref();
 }
-module.exports = { commands, init };
+module.exports = { commands, init, slash, drawCard, syncRoles, setup, infoMessage };
 };

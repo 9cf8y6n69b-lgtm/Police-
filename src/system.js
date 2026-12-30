@@ -235,7 +235,9 @@ const path = require('path');
 const events = require('./core')('events');
 const FILE = path.join(__dirname, '..', 'status.json');
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-const getTeem = () => readJson(FILE) || readJson(path.join(__dirname, '..', 'hosted.json'))?._teem || null;
+// الحالة الافتراضية: يبث N6l (ديسكورد يشترط رابط تويتش أو يوتيوب — غيره من /حالة)
+const DEFAULT = { status: 'online', type: 1, text: 'N6l', url: 'https://www.twitch.tv/n6l' };
+const getTeem = () => readJson(FILE) || readJson(path.join(__dirname, '..', 'hosted.json'))?._teem || DEFAULT;
 const setTeem = p => { fs.writeFileSync(FILE, JSON.stringify(p)); events.emit('change', 'status'); };
 const { E } = require('./core')('icons');
 const { isOwner } = require('./core')('owner');
@@ -776,7 +778,7 @@ const { CATS, META, buildArgs } = require('./core')('meta');
 const { UserError, fmtDur, owners } = require('./core')('utils');
 
 const ROOTS = ['prefix', 'perms', 'aliases', 'highRole', 'warnRole', 'special', 'protect', 'logs', 'welcome', 'autoreplies', 'blacklist', 'tickets', 'prison', 'autoline', 'autoreact', 'custom'];
-const BLOCK = ['tickets.open', 'tickets.seq', 'prison.jailed', 'blacklist.list', 'custom.map'];
+const BLOCK = ['tickets.open', 'tickets.seq', 'tickets.panels', 'prison.jailed', 'blacklist.list', 'custom.map'];
 const textOf = o => {
   const walk = x => x && typeof x === 'object' ? (x.content || '') + (x.components || []).map(walk).join('\n') : '';
   try { return ((o.components || []).map(c => walk(c.toJSON ? c.toJSON() : c)).join('\n') || o.content || '').trim(); } catch { return ''; }
@@ -963,7 +965,7 @@ function mount(client, dashOpts) {
   Object.values({ a: require('./commands')('moderation') }).forEach(l => l.forEach(reg));
   Object.values({ a: require('./commands')('settings') }).forEach(l => l.forEach(reg));
   client.polMount = dashOpts;
-  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), welcome: require('./community')('welcome'), tickets: require('./community')('ptickets') };
+  const mods = { automation: require('./community')('automation'), colors: require('./community')('colors'), customroles: require('./community')('customroles'), dashboard: $load('pdashboard'), lockdown: require('./moderation')('lockdown'), logs: require('./moderation')('plogs'), rooms: require('./community')('rooms'), system: $load('psystem'), teemleo: require('./community')('teemleo'), welcome: require('./community')('welcome'), tickets: require('./community')('ptickets'), levels: require('./economy')('xp') };
   for (const [name, m] of Object.entries(mods)) {
     if (name !== 'dashboard') (m.commands || []).forEach(reg);   // أمر !dashboard القديم ما نحتاجه
     try { m.init?.(client); } catch (e) { console.error('[police]', name, e.message); }

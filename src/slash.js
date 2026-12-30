@@ -202,6 +202,7 @@ async function shortRun(i) {
 }
 
 /* ================= النقاط والتوب للجميع ================= */
+const rCmd = new S().setName('r').setDescription('مستواك وترتيبك').addUserOption(o => o.setName('العضو').setDescription('العضو'));
 const pointsCmd = new S().setName('نقاط').setDescription('رصيد نقاطك').addUserOption(o => o.setName('العضو').setDescription('العضو'));
 const topCmd = new S().setName('توب').setDescription('أعلى 10 أعضاء').addStringOption(o => o.setName('القسم').setDescription('القسم')
   .addChoices({ name: 'نقاط', value: 'points' }, { name: 'فويس', value: 'voice' }, { name: 'شات', value: 'chat' }, { name: 'ستريك', value: 'streak' }));
@@ -244,13 +245,13 @@ add('صوت', [
   ['vkick', 'فصل', 'فصل من الفويس'], ['vmute', 'ميوت', 'ميوت صوتي'], ['vdeafen', 'دفن', 'دفن صوتي'], ['vpull', 'سحب', 'سحب عضو لرومك'],
 ]);
 add('تلقائي', [
-  ['autoreply', 'رد', 'ردود تلقائية'], ['dautoreply', 'حذف-رد', 'حذف رد بالكلمة'], ['dreply', 'حذف-برقم', 'حذف رد برقمه'],
+  ['autoreply', 'رد', 'ردود تلقائية'], ['replyrole', 'رتبة-الرد', 'رتبة يرد عليها البوت'], ['dautoreply', 'حذف-رد', 'حذف رد بالكلمة'], ['dreply', 'حذف-برقم', 'حذف رد برقمه'],
   ['setrchat', 'شات-ردود', 'تحديد شات الردود'], ['dltrchat', 'حذف-شات-ردود', 'حذف شات الردود'], ['autoline', 'خط', 'خط تلقائي'],
   ['cline', 'بلا-خط', 'إلغاء الخط'], ['setline', 'صورة-خط', 'تغيير صورة الخط'], ['autoreact', 'رياكت', 'رياكشن تلقائي'],
   ['setpic', 'شات-صور', 'شات صور فقط'], ['avtchats', 'افتار', 'شات أفتارات'], ['avtclear', 'مسح-افتار', 'إلغاء شاتات الأفتار'],
   ['feedrate', 'تقييم', 'شات تقييم'], ['feel', 'قصايد', 'روم قصايد'], ['absrooms', 'غياب', 'روم غياب'], ['setclear', 'مسح-تلقائي', 'مسح رسائل تلقائي'],
 ]);
-add('حماية', [['protect', 'تشغيل', 'تشغيل/إيقاف حماية'], ['badword', 'كلمات', 'الكلمات الممنوعة'], ['exempt', 'استثناء', 'استثناء من الحماية']]);
+add('حماية', [['protect', 'تشغيل', 'تشغيل/إيقاف حماية'], ['badword', 'كلمات', 'الكلمات الممنوعة'], ['exempt', 'استثناء', 'استثناء من الحماية'], ['linkallow', 'روابط', 'استثناء رتبة أو رابط']]);
 add('ترحيب', [
   ['setwelcome', 'روم', 'روم الترحيب'], ['welcomepos', 'مكان', 'مكان صورة العضو'], ['testwelcome', 'تجربة', 'تجربة الترحيب'],
   ['welcomedm', 'خاص', 'رسالة ترحيب بالخاص'], ['autorole', 'رتبة', 'رتبة تلقائية للجدد'],
@@ -286,8 +287,13 @@ const EXTRA = {
   },
 };
 const optsOf = c => EXTRA[c.name]?.opts || c.opts || [];
+add('مستويات', [
+  ['levelinfo', 'تعليمات', 'إرسال تعليمات Teem N6l'], ['levelsetup', 'تجهيز', 'إنشاء رتب المستويات'],
+  ['levelrole', 'رتبة', 'ربط رتبة بمستوى'], ['levelchannel', 'روم', 'روم شوف المستوى'],
+]);
 add('تكت-police', [
   ['ticketpanel', 'لوحة', 'إرسال لوحة فتح تكت Police'],
+  ['ticketupdate', 'تحديث', 'تحديث لوحة التكت المرسلة'],
   ['ticketcat', 'قسم', 'إضافة وحذف أقسام تكت Police'],
   ['ticketstats', 'تقييمات', 'تقييمات الإداريين من التكت'],
   ['ticketset', 'إعداد', 'إعدادات تكت Police'],
@@ -295,10 +301,10 @@ add('تكت-police', [
 
 const GROUP_DESC = {
   'اعضاء': 'إدارة الأعضاء', 'رتب': 'الرتب', 'رومات': 'الرومات والرسائل', 'صوت': 'أوامر الفويس', 'تلقائي': 'الأنظمة التلقائية',
-  'حماية': 'الحماية', 'ترحيب': 'الترحيب', 'اعدادات': 'الإعدادات', 'تكت-police': 'تكت Police', 'متفرقة': 'أوامر متفرقة',
+  'حماية': 'الحماية', 'ترحيب': 'الترحيب', 'اعدادات': 'الإعدادات', 'مستويات': 'رتب المستويات', 'تكت-police': 'تكت Police', 'متفرقة': 'أوامر متفرقة',
 };
 // مغطاة بأوامر سلاش ثانية (/اختصار و /صلاحيات)
-const COVERED = new Set(['alias', 'unalias', 'aliases', 'perm']);
+const COVERED = new Set(['alias', 'unalias', 'aliases', 'perm', 'r']);
 
 const short = (t, n = 100) => String(t || '-').slice(0, n);
 const routes = new Map();   // "رتب إعطاء" -> addrole
@@ -391,7 +397,7 @@ let lastBody = null;
 // نشيل إخفاء ديسكورد عن الأوامر اللي تنعطى لرتبة (الفحص يصير في gate)
 function build(client, base = []) {
   for (const c of base) if (NATIVE[c.name]) delete c.default_member_permissions;
-  return [permCmd, shortCmd, pointsCmd, topCmd, ...policeBuilders(client)].map(c => c.toJSON());
+  return [permCmd, shortCmd, rCmd, pointsCmd, topCmd, ...policeBuilders(client)].map(c => c.toJSON());
 }
 
 const explain = e => e.code === 50001
@@ -487,6 +493,7 @@ async function run(i) {
   if (i.commandName === 'اختصار') { await shortRun(i); return true; }
   if (i.commandName === 'نقاط') { await pointsRun(i); return true; }
   if (i.commandName === 'توب') { await topRun(i); return true; }
+  if (i.commandName === 'r') { await require('./economy')('xp').slash(i); return true; }
   const sub = i.options.getSubcommand(false), cmd = sub && routes.get(`${i.commandName} ${sub}`);
   if (cmd) { await policeRun(i, cmd); return true; }
   return false;

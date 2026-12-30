@@ -917,6 +917,20 @@ const cmds = [
     db.save(); msg.delete().catch(() => {});
     return { silent: true };
   } },
+  { name: 'linkallow', aliases: ['روابط', 'استثناء-رابط'], category: 'protection', async run({ msg, args, g }) {
+    const L = g.protect.links; L.exemptRoles ||= [];
+    const v = args.join(' ').trim();
+    if (!v) throw usage(g, 'linkallow <@رتبة | رابط أو دومين | list>  (مرة تضيف ومرة تحذف)');
+    if (v !== 'list') {
+      const r = findRole(msg.guild, v);
+      if (r) toggle(L.exemptRoles, r.id);
+      else if (/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(v)) toggle(L.allow, v.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, ''));
+      else throw new UserError('منشن رتبة أو اكتب رابط/دومين مثل youtube.com');
+      db.save();
+    }
+    await send(msg, `**رتب مسموح لها بالروابط:** ${L.exemptRoles.map(x => `<@&${x}>`).join(' ') || '-'}\n**روابط مسموحة:** ${L.allow.join(' ، ') || '-'}`);
+    return { silent: true };
+  } },
   { name: 'exempt', aliases: ['استثناء', 'اعفاء'], category: 'protection', async run({ msg, args, g }) {
     const p = g.protect;
     const r = findRole(msg.guild, args.join(' ')), c = findChannel(msg.guild, args[0]);

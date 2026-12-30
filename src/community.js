@@ -1213,7 +1213,7 @@ module.exports = { onMessage, command, add, remove, R };
 $f.automation = module => {
 const path = require('path');
 const db = require('./core')('pdb');
-const { usage, UserError, findChannel, send, imgFile } = require('./core')('utils');
+const { usage, UserError, findChannel, findRole, send, imgFile } = require('./core')('utils');
 
 const norm = s => s.toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
 const cool = new Map();
@@ -1226,6 +1226,24 @@ const lineFile = g => {
 };
 
 const commands = [
+  { name: 'replyrole', aliases: ['رتبة-رد', 'رتبة-الرد'], category: 'auto', async run({ msg, args, g }) {
+    const help = 'replyrole <الكلمة> <@رتبة>  (مرة تضيف ومرة تحذف)\nأو: replyrole <الكلمة> off  (يرد على الكل)';
+    const full = args.join(' ');
+    // الكلمة ممكن تكون أكثر من كلمة، فناخذ أطول رد يطابق بداية النص
+    const a = g.autoreplies.filter(x => x.t && (norm(full) === norm(x.t) || norm(full).startsWith(norm(x.t) + ' '))).sort((x, y) => y.t.length - x.t.length)[0];
+    if (!full) throw usage(g, help);
+    if (!a) throw new UserError('ما فيه رد بهذي الكلمة. شوف autoreply list');
+    const rest = args.slice(a.t.trim().split(/\s+/).length).join(' ');
+    a.roles ||= [];
+    if (['off', 'الكل'].includes(rest)) a.roles = [];
+    else if (rest) {
+      const r = findRole(msg.guild, rest); if (!r) throw new UserError('ما لقيت الرتبة، منشنها.');
+      tog(a.roles, r.id);
+    }
+    db.save();
+    await send(msg, `الرد \`${a.t}\` ${a.roles.length ? `يشتغل فقط لـ ${a.roles.map(r => `<@&${r}>`).join(' ')}` : 'يشتغل للكل'}`);
+    return { silent: true };
+  } },
   { name: 'autoreply', aliases: ['رد-تلقائي', 'ردود'], category: 'auto', async run({ msg, args, g }) {
     const op = args[0], rest = args.slice(1).join(' ');
     if (op === 'list') {
@@ -1277,7 +1295,7 @@ function init(client) {
     if (msg.author.bot || !msg.content || msg.content.startsWith(g.prefix)) return;
     const text = norm(msg.content);
     if (g.rooms.rchat.length && !g.rooms.rchat.includes(msg.channelId)) return;
-    const hit = g.autoreplies.find(a => a.t && (a.w ? text.includes(norm(a.t)) : text === norm(a.t)));
+    const hit = g.autoreplies.find(a => a.t && (!a.roles?.length || a.roles.some(r => msg.member?.roles.cache.has(r))) && (a.w ? text.includes(norm(a.t)) : text === norm(a.t)));
     if (!hit) return;
     const k = msg.channelId + hit.t; if (Date.now() - (cool.get(k) || 0) < 3000) return; cool.set(k, Date.now());
     if (hit.k === 'react') { for (const e of hit.e || []) await msg.react(e).catch(() => {}); return; }
@@ -2131,20 +2149,77 @@ async function interaction(i) {
   return false;
 }
 
+// صورة اللوحة: الرابط ننزله ونتأكد إنه صورة (روابط ديسكورد تنتهي صلاحيتها)
+async function panelFile(g) {
+  const url = g.tickets.panelImage;
+  if (!/^https?:/.test(url || '')) return tkImg(g, 'panelImage', 'ticket-cover.png', 'ticket.png');
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) }).catch(() => null);
+  const type = res?.headers.get('content-type') || '';
+  if (!res?.ok || !type.startsWith('image/')) throw new UserError('رابط صورة اللوحة ما يشتغل (منتهي أو مو صورة)، حط رابط جديد.');
+  const ext = /gif/.test(type) ? 'gif' : /jpe?g/.test(type) ? 'jpg' : /webp/.test(type) ? 'webp' : 'png';
+  return new AttachmentBuilder(Buffer.from(await res.arrayBuffer()), { name: `ticket.${ext}` });
+}
+// محتوى لوحة فتح التكت (للإرسال والتحديث)
+async function panelPayload(g) {
+  const T = g.tickets;
+  let components;
+  if (T.mode === 'button') {
+    components = []; for (let k = 0; k < T.cats.length && k < 25; k += 5) components.push(row(...T.cats.slice(k, k + 5).map(c => { const b = btn(`ptk:open:${c.id}`, c.name.slice(0, 80), 'ticket'); if (c.emoji) b.setEmoji(c.emoji); return b; })));
+  } else {
+    const sel = new StringSelectMenuBuilder().setCustomId('ptk:open').setPlaceholder('اختر القسم').addOptions(T.cats.slice(0, 25).map(c => {
+      const o = { label: c.name.slice(0, 100), value: c.id }; if (c.desc) o.description = c.desc.slice(0, 100); const e = c.emoji || require('./core')('utils').emo('ticket'); if (e) o.emoji = e; return o; }));
+    components = [row(sel)];
+  }
+  return { files: [await panelFile(g)], components };
+}
+const isPanel = m => m.author.id === m.client.user.id && m.components.some(r => r.components?.some(c => /^ptk:open(:|$)/.test(c.customId || '')));
+// يعدّل كل لوحات التكت المرسلة بدل ما ترسلها من جديد
+async function updatePanels(guild, only) {
+  const g = db.guild(guild.id), T = g.tickets;
+  if (!T.cats.length) throw new UserError('ما فيه أقسام، أضف قسم أول.');
+  const payload = await panelPayload(g);
+  T.panels ||= [];
+  // اللوحات القديمة اللي انرسلت قبل هذي الميزة: ندور عليها في آخر رسائل الرومات (مرة وحدة)
+  if (only || !T.scanned || !T.panels.length) {
+    const list = only ? [only] : [...guild.channels.cache.values()].filter(c => [ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(c.type) && !T.open[c.id]);
+    for (const ch of list) {
+      const found = await ch.messages.fetch({ limit: 50 }).catch(() => null);
+      for (const m of found?.values() || []) if (isPanel(m) && !T.panels.some(p => p.msg === m.id)) T.panels.push({ ch: ch.id, msg: m.id });
+    }
+    if (!only) T.scanned = true;
+  }
+  let done = 0, failed = 0, why = '';
+  for (const p of [...T.panels]) {
+    const forget = () => { T.panels = T.panels.filter(x => x.msg !== p.msg); };
+    const ch = guild.channels.cache.get(p.ch);
+    if (!ch) { forget(); continue; }
+    try {
+      const m = await ch.messages.fetch(p.msg);
+      await m.edit({ ...payload, attachments: [] });
+      done++;
+    } catch (e) {
+      if (e.code === 10008) forget();          // اللوحة انحذفت
+      else { failed++; why = e.message; console.error('[ticket] update', e.message); }
+    }
+  }
+  db.save();
+  if (!done) throw new UserError(failed ? `ما قدرت أحدث اللوحة: ${why.slice(0, 200)}` : 'ما لقيت لوحة تكت مرسلة. أرسلها مرة وحدة وبعدها استخدم التحديث.');
+  return { done, failed };
+}
+
 const commands = [
+  { name: 'ticketupdate', aliases: ['تحديث-التكت'], category: 'tickets', async run({ msg, args, g }) {
+    const only = args[0] ? findChannel(msg.guild, args[0]) : null;
+    if (args[0] && !only) throw usage(g, 'ticketupdate [#روم اللوحة]');
+    const { done, failed } = await updatePanels(msg.guild, only);
+    await send(msg, `تم تحديث التكت (${done} لوحة).${failed ? ` وفشلت ${failed}.` : ''}`);
+    return { silent: true };
+  } },
   { name: 'ticketpanel', aliases: ['لوحة-التكت'], category: 'tickets', async run({ msg, args, g }) {
     const T = g.tickets; if (!T.cats.length) throw new UserError(`أضف قسم أول: ${g.prefix}ticketcat add اسم | وصف | ايموجي | @رتبة (أو من الداشبورد)`);
     const ch = findChannel(msg.guild, args[0]) || msg.channel;
-    let comp;
-    if (T.mode === 'button') {
-      const rows = []; for (let k = 0; k < T.cats.length && k < 25; k += 5) rows.push(row(...T.cats.slice(k, k + 5).map(c => { const b = btn(`ptk:open:${c.id}`, c.name.slice(0, 80), 'ticket'); if (c.emoji) b.setEmoji(c.emoji); return b; })));
-      comp = rows;
-    } else {
-      const sel = new StringSelectMenuBuilder().setCustomId('ptk:open').setPlaceholder('اختر القسم').addOptions(T.cats.slice(0, 25).map(c => {
-        const o = { label: c.name.slice(0, 100), value: c.id }; if (c.desc) o.description = c.desc.slice(0, 100); const e = c.emoji || require('./core')('utils').emo('ticket'); if (e) o.emoji = e; return o; }));
-      comp = [row(sel)];
-    }
-    await ch.send({ files: [tkImg(g, 'panelImage', 'ticket-cover.png', 'ticket.png')], components: comp });
+    const sent = await ch.send(await panelPayload(g));
+    (T.panels ||= []).push({ ch: ch.id, msg: sent.id }); db.save();
   } },
   { name: 'ticketcat', aliases: ['قسم-تكت'], category: 'tickets', async run({ msg, args, g }) {
     const T = g.tickets, op = args[0], rest = args.slice(1).join(' ');
