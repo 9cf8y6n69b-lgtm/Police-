@@ -348,7 +348,7 @@ function readBody(req) {
   });
 }
 
-function start(client, port) {
+function start(client, port, boot) {
   const guildOf = id => { const g = client.guilds.cache.get(id); if (!g) throw new Error('السيرفر غير موجود'); return g; };
   const chName = (guild, id) => guild.channels.cache.get(id)?.name || id;
   const names = new Map();
@@ -605,7 +605,7 @@ function start(client, port) {
     return fail(res, 404, 'غير موجود');
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:");
@@ -637,9 +637,10 @@ function start(client, port) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(fs.readFileSync(PAGE));
     } catch (e) { console.error('[dash]', e); if (!res.headersSent) fail(res, 500, 'خطأ داخلي'); }
-  });
-  server.listen(port, '0.0.0.0', () => console.log(`[web] port ${port} • dashboard ${process.env.DASHBOARD_PASSWORD ? 'ON' : 'OFF (حط DASHBOARD_PASSWORD)'}`))
-    .on('error', e => console.error('[web]', e.message));
+  };
+  const ready = () => console.log(`[web] port ${port} • dashboard ${process.env.DASHBOARD_PASSWORD ? 'ON' : 'OFF (حط DASHBOARD_PASSWORD)'}`);
+  if (boot) { boot.removeAllListeners('request'); boot.on('request', handler); return ready(); }   // البورت مفتوح من بداية التشغيل
+  http.createServer(handler).listen(port, '0.0.0.0', ready).on('error', e => console.error('[web]', e.message));
 }
 
 const polAuth = req => !!session(req);

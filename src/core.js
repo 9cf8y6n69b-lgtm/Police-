@@ -959,9 +959,16 @@ const LOGGED = ['admin', 'roles', 'channels', 'voice', 'messages', 'jail', 'prot
 
 // تنفيذ موحد: يستخدمه امر البادئة وامر السلاش
 async function exec(client, cmd, msg, args, g) {
-  if (!cmd.public && !allowed(msg.member, cmd, g)) return fail(msg, 'ما عندك صلاحية لاستخدام هذا الأمر.');
+  const native = cmd.public || allowed(msg.member, cmd, g);
+  const slashPerms = require('./slash');
+  if (!native && !slashPerms.granted(msg.member, cmd.name)) return fail(msg, 'ما عندك صلاحية لاستخدام هذا الأمر.');
   try {
     if (!msg.isSlash) args = await $load('easy').easy(msg, cmd, args);
+    // صلاحية من /صلاحيات ما تسمح على عضو أعلى منك
+    if (!native && cmd.opts?.[0]?.t === 'user') {
+      const id = $load('utils').idOf(args[0]);
+      if (id && !(await slashPerms.outranks(msg.guild, msg.member, id))) throw new UserError('ما تقدر على عضو رتبته أعلى منك أو مثلك.');
+    }
     // أي أمر ينكتب ناقص تماماً يطلع له المثال
     if (!args.length && !msg.isSlash && (cmd.opts || []).some(o => o.r)) throw new UserError('الأمر ناقص');
     const r = await cmd.run({ msg, args, client, g, db });

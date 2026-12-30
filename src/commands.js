@@ -100,7 +100,7 @@ const tempban = new SlashCommandBuilder().setName('tempban').setDescription('م�
   .addSubcommand(s => s.setName('remove').setDescription('فك المنع').addUserOption(o => o.setName('user').setDescription('العضو').setRequired(true)))
   .addSubcommand(s => s.setName('list').setDescription('قائمة الممنوعين'));
 
-const stickyCmd = new SlashCommandBuilder().setName('sticky').setDescription('تعليمات ثابتة لكل روم (ترجع تحت كل رسالة)').setDefaultMemberPermissions(ADMIN)
+const stickyCmd = new SlashCommandBuilder().setName('sticky').setDescription('تعليمات ثابتة للروم').setDefaultMemberPermissions(ADMIN)
   .addSubcommand(s => s.setName('set').setDescription('كتابة أو تعديل تعليمات روم')
     .addChannelOption(o => o.setName('channel').setDescription('الروم').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setRequired(true)))
   .addSubcommand(s => s.setName('remove').setDescription('حذف تعليمات روم')
@@ -108,7 +108,7 @@ const stickyCmd = new SlashCommandBuilder().setName('sticky').setDescription('ت
   .addSubcommand(s => s.setName('list').setDescription('عرض الرومات اللي فيها تعليمات'));
 
 const MAPCH = [ChannelType.GuildText, ChannelType.GuildVoice, ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildStageVoice];
-const mapCmd = new SlashCommandBuilder().setName('map').setDescription('خريطة السيرفر: شرح كل روم').setDefaultMemberPermissions(ADMIN)
+const mapCmd = new SlashCommandBuilder().setName('map').setDescription('شرح رومات السيرفر').setDefaultMemberPermissions(ADMIN)
   .addSubcommand(s => s.setName('add').setDescription('إضافة أو تعديل شرح روم')
     .addChannelOption(o => o.setName('channel').setDescription('الروم').addChannelTypes(...MAPCH).setRequired(true)))
   .addSubcommand(s => s.setName('remove').setDescription('حذف شرح روم من الخريطة')
@@ -119,18 +119,21 @@ const mapCmd = new SlashCommandBuilder().setName('map').setDescription('خريط
     .addStringOption(o => o.setName('title').setDescription('عنوان الخريطة'))
     .addStringOption(o => o.setName('image').setDescription('رابط صورة للخريطة')));
 
-const backupCmd = new SlashCommandBuilder().setName('backup').setDescription('إرسال نسخة احتياطية الحين على الخاص').setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
+const backupCmd = new SlashCommandBuilder().setName('backup').setDescription('نسخة احتياطية').setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 const restoreCmd = new SlashCommandBuilder().setName('restore').setDescription('استرجاع كل شي من ملف نسخة احتياطية').setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
-  .addAttachmentOption(o => o.setName('file').setDescription('ملف النسخة (zip). لو تركته فاضي يستخدم آخر نسخة محفوظة محلياً'));
+  .addAttachmentOption(o => o.setName('file').setDescription('ملف النسخة (اختياري)'));
 
 async function register(client) {
   const body = [setup, social, applyCmd, statusCmd, tempban, stickyCmd, mapCmd, require('./guide').slash, backupCmd, restoreCmd, ...extra.builders].map(c => c.toJSON());
-  if (process.env.GUILD_ID) await client.guilds.cache.get(process.env.GUILD_ID)?.commands.set(body);
-  else await client.application.commands.set(body);
-  console.log('[commands] registered');
+  body.push(...require('./slash').build(client, body));
+  await require('./slash').deploy(client, body);
 }
 
 async function run(i) {
+  const slash = require('./slash');
+  if (!i.guildId) return i.reply({ content: 'الأوامر تشتغل داخل السيرفر فقط.', flags: EPH });
+  if (await slash.run(i)) return;          // الأوامر الجديدة
+  if (!(await slash.gate(i))) return;      // فحص الصلاحيات (ديسكورد أو رتبة محددة)
   if (i.commandName === 'خريطه') return require('./guide').open(i);
   if (await extra.run(i)) return;
   const g = db.guild(i.guildId);
@@ -306,14 +309,14 @@ async function autoCommand(i) {
 
 const builders = [lineCmd, reactCmd, 
   new S().setName('jail').setDescription('نظام السجن').setDefaultMemberPermissions(P.ModerateMembers)
-    .addSubcommand(s => s.setName('setup').setDescription('تجهيز السجن (رتبة + روم صوتي + روم تعليمات + إخفاء الرومات)'))
+    .addSubcommand(s => s.setName('setup').setDescription('تجهيز السجن'))
     .addSubcommand(s => s.setName('add').setDescription('سجن عضو').addUserOption(usr).addStringOption(dur()).addStringOption(rsn))
     .addSubcommand(s => s.setName('release').setDescription('الإفراج عن عضو').addUserOption(usr).addStringOption(rsn))
     .addSubcommand(s => s.setName('list').setDescription('السجناء الحاليين'))
     .addSubcommand(s => s.setName('history').setDescription('سوابق عضو').addUserOption(usr))
-    .addSubcommand(s => s.setName('immune').setDescription('رتبة مستثناة من السجن التلقائي واليدوي').addRoleOption(o => o.setName('role').setDescription('الرتبة').setRequired(true)).addBooleanOption(o => o.setName('remove').setDescription('حذفها من القائمة')))
-    .addSubcommand(s => s.setName('keep').setDescription('رتبة يحتفظ فيها السجين (ما تنسحب)').addRoleOption(o => o.setName('role').setDescription('الرتبة').setRequired(true)).addBooleanOption(o => o.setName('remove').setDescription('حذفها من القائمة')))
-    .addSubcommand(s => s.setName('quran').setDescription('مصدر القرآن (رابط مجلد mp3 بأسماء 001.mp3 ...)').addStringOption(o => o.setName('url').setDescription('الرابط').setRequired(true)))
+    .addSubcommand(s => s.setName('immune').setDescription('رتبة ما تنسجن').addRoleOption(o => o.setName('role').setDescription('الرتبة').setRequired(true)).addBooleanOption(o => o.setName('remove').setDescription('حذفها من القائمة')))
+    .addSubcommand(s => s.setName('keep').setDescription('رتبة تبقى مع السجين').addRoleOption(o => o.setName('role').setDescription('الرتبة').setRequired(true)).addBooleanOption(o => o.setName('remove').setDescription('حذفها من القائمة')))
+    .addSubcommand(s => s.setName('quran').setDescription('رابط القرآن بالسجن').addStringOption(o => o.setName('url').setDescription('الرابط').setRequired(true)))
     .addSubcommand(s => s.setName('durations').setDescription('مدد المخالفات المتصاعدة').addStringOption(o => o.setName('list').setDescription('مثال: 30m,2h,6h,1d').setRequired(true))),
 
   new S().setName('eco').setDescription('إعدادات النقاط والستريك والتوب').setDefaultMemberPermissions(P.ManageGuild)
@@ -334,7 +337,7 @@ const builders = [lineCmd, reactCmd,
     .addSubcommand(s => s.setName('stats').setDescription('عرض الإعدادات')),
 
   new S().setName('top').setDescription('رسالة التوب: صورة + أزرار').setDefaultMemberPermissions(P.ManageGuild)
-    .addSubcommand(s => s.setName('send').setDescription('إرسال صورة التوب مع أزرار (ستريك / شات / فويس / تفاعلي / نقاط)، وتتحدث لحالها')
+    .addSubcommand(s => s.setName('send').setDescription('نشر صورة التوب')
       .addChannelOption(o => o.setName('channel').setDescription('الروم (الافتراضي: هذا الروم)').addChannelTypes(...TXT))
       .addStringOption(o => o.setName('category').setDescription('القسم اللي يظهر أول').addChoices(
         { name: 'نقاط', value: 'points' }, { name: 'فويس', value: 'voice' }, { name: 'شات', value: 'chat' }, { name: 'ستريك', value: 'streak' }))),
@@ -360,9 +363,9 @@ const builders = [lineCmd, reactCmd,
     .addSubcommand(s => s.setName('stats').setDescription('إحصائيات إداري').addUserOption(o => usr(o, false)))
     .addSubcommand(s => s.setName('staff-top').setDescription('أفضل الإداريين')),
 
-  new S().setName('myrank').setDescription('بطاقة رتبتي: كم باقي لك للترقية'),
+  new S().setName('myrank').setDescription('كم باقي لترقيتك'),
 
-  new S().setName('rank').setDescription('رتب الإداريين (نقاط + تكت + أيام)').setDefaultMemberPermissions(P.ManageGuild)
+  new S().setName('rank').setDescription('رتب الإداريين').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('setup').setDescription('الإعدادات')
       .addChannelOption(o => o.setName('log').setDescription('روم لوق الترقيات والإنذارات').addChannelTypes(...TXT))
       .addChannelOption(o => o.setName('requests').setDescription('روم طلبات الترقية').addChannelTypes(...TXT))
@@ -376,7 +379,7 @@ const builders = [lineCmd, reactCmd,
       .addStringOption(o => rankChoice(o))
       .addIntegerOption(o => o.setName('points').setDescription('النقاط').setMinValue(0)).addIntegerOption(o => o.setName('tickets').setDescription('التكتات').setMinValue(0)).addIntegerOption(o => o.setName('days').setDescription('الأيام').setMinValue(0)))
     .addSubcommand(s => s.setName('list').setDescription('السلم والإعدادات'))
-    .addSubcommand(s => s.setName('panel').setDescription('نشر لوحة شرح النظام مع أزرار رتبتي وطلب الترقية').addChannelOption(o => ch(o))
+    .addSubcommand(s => s.setName('panel').setDescription('نشر لوحة الترقية').addChannelOption(o => ch(o))
       .addStringOption(o => o.setName('image').setDescription('رابط صورة (اختياري)')))
     .addSubcommand(s => s.setName('enroll').setDescription('تسجيل عضو برتبة (يبدأ عدّاده من الصفر)').addUserOption(o => usr(o)).addStringOption(o => rankChoice(o)))
     .addSubcommand(s => s.setName('check').setDescription('تقدم عضو').addUserOption(o => usr(o)))
@@ -445,7 +448,7 @@ const builders = [lineCmd, reactCmd,
       { name: 'بريفكس فقط', value: 'prefix' }, { name: 'بدون بريفكس فقط', value: 'none' }, { name: 'الاثنين', value: 'both' })))
     .addSubcommand(s => s.setName('show').setDescription('عرض الإعدادات')),
 
-  new S().setName('music').setDescription('بوتات الموسيقى لزر الروم المؤقت').setDefaultMemberPermissions(P.ManageGuild)
+  new S().setName('music').setDescription('بوتات الموسيقى').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('add').setDescription('إضافة بوت موسيقى').addUserOption(o => o.setName('bot').setDescription('البوت').setRequired(true)))
     .addSubcommand(s => s.setName('remove').setDescription('حذف بوت موسيقى').addUserOption(o => o.setName('bot').setDescription('البوت').setRequired(true)))
     .addSubcommand(s => s.setName('list').setDescription('بوتات الموسيقى')),
@@ -467,7 +470,7 @@ const builders = [lineCmd, reactCmd,
     .addSubcommand(s => s.setName('save').setDescription('أرشفة رسالة بالآيدي').addStringOption(o => o.setName('message_id').setDescription('آيدي الرسالة').setRequired(true)).addChannelOption(o => o.setName('channel').setDescription('روم الرسالة (الافتراضي هذا الروم)').addChannelTypes(...TXT)))
     .addSubcommand(s => s.setName('show').setDescription('عرض الإعدادات')),
 
-  new S().setName('rolecmd').setDescription('أوامر رتب مخصصة (مثل: صور @عضو)').setDefaultMemberPermissions(P.ManageGuild)
+  new S().setName('rolecmd').setDescription('أمر كتابي يعطي رتبة').setDefaultMemberPermissions(P.ManageGuild)
     .addSubcommand(s => s.setName('add').setDescription('إضافة أمر رتبة').addStringOption(o => o.setName('word').setDescription('الكلمة مثل: صور').setRequired(true)).addRoleOption(o => o.setName('role').setDescription('الرتبة اللي تنعطى').setRequired(true))
       .addStringOption(o => o.setName('reply').setDescription('رد بعد الإعطاء: {target} {role} {user}')).addStringOption(o => o.setName('remove_word').setDescription('كلمة سحب الرتبة (اختياري)'))
       .addRoleOption(o => o.setName('allowed_role').setDescription('رتبة تقدر تستخدم الأمر (غير إدارة الرتب)')))
@@ -554,15 +557,19 @@ async function onMessage(client, m) {
   let text = m.content.trim(), viaPrefix = false;
   if (s.prefixMode !== 'none' && s.prefix && text.startsWith(s.prefix)) { text = text.slice(s.prefix.length); viaPrefix = true; }
   else if (s.prefixMode === 'prefix') return;
-  const parts = text.split(/\s+/); const cmd = LOOKUP[(parts[0] || '').toLowerCase()];
+  const parts = text.split(/\s+/), word = (parts[0] || '').toLowerCase();
+  let cmd = LOOKUP[word];
+  if (!cmd && viaPrefix) cmd = require('./slash').shortcut(m.guildId, word);   // الاختصارات تحتاج بريفكس
   if (!cmd) return;
   if ((cmd === 'points' || cmd === 'streak' || cmd === 'help' || cmd === 'top' || cmd === 'myrank') && !viaPrefix) return;          // العامة تحتاج بريفكس عشان ما تزعج الشات
-  if (NEED[cmd] && !m.member.permissions.has(NEED[cmd])) return;               // بدون صلاحية: تجاهل صامت
+  const native = !NEED[cmd] || m.member.permissions.has(NEED[cmd]);
+  if (!native && !require('./slash').granted(m.member, cmd === 'release' ? 'jail' : cmd)) return;   // بدون صلاحية: تجاهل صامت
 
   const reply = (t, good = true) => m.channel.send({
     ...ui.msg(ui.box({ body: `${E(good ? 'check' : 'cross')} ${t}` })), reply: { messageReference: m.id, failIfNotExists: false }, allowedMentions: { repliedUser: false },
   }).catch(() => {});
   const uid = idOf(parts[1]);
+  if (!native && uid && cmd !== 'unban' && !(await require('./slash').outranks(m.guild, m.member, uid))) return reply('ما تقدر على عضو رتبته أعلى منك أو مثلك.', false);
   const rest = a => parts.slice(a).join(' ') || undefined;
   try {
     if (cmd === 'top') { await require('./economy')('top').publish(client, m.guild, m.channel); return m.delete().catch(() => {}); }
@@ -607,76 +614,8 @@ module.exports = { onMessage, command, prefixOf: gid => S(gid).prefix, words: Ob
 
 /* ================= help ================= */
 $f.help = module => {
-// /help أو /الاوامر: كل الأوامر مقسمة أقسام (قائمة اختيار)
-const { ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
-const ui = require('./core')('ui');
-const { E, X } = require('./core')('icons');
-const { BRAND } = require('./core')('config');
-
-const SECTIONS = [
-  { k: 'voice', t: 'الرومات المؤقتة', i: 'speaker', lines: [
-    '`/setup voice` تفعيل النظام ونشر اللوحة', '`/setup image` صورة اللوحة', '`/setup report` روم البلاغات ورتبتها',
-    '`/music add|remove|list` بوتات الموسيقى', '`/tempban add|remove|list` منع/تايم من إنشاء الرومات',
-    'زر **إبلاغ عن تخريب** في اللوحة: السالفة ← قبول/رفض ← إجراءات (حذف الروم، باند، تايم أوت...)'] },
-  { k: 'jail', t: 'السجن', i: 'lock', lines: [
-    '`/jail setup` تجهيز السجن', '`/jail add` سجن عضو (مدة + سبب)', '`/jail release` إفراج', '`/jail list` السجناء', '`/jail history` سوابق عضو',
-    '`/jail immune` رتبة مستثناة • `/jail keep` رتبة تبقى مع السجين', '`/jail quran` مصدر القرآن • `/jail durations` مدد المخالفات'] },
-  { k: 'mod', t: 'الإدارة', i: 'hammer', lines: [
-    '`/ban` `/unban` `/kick` `/timeout` `/untimeout` `/warn` `/warns`', '**داون @عضو سبب** يسحب رتب الإدارة ويحفظها • **فك @عضو** أو **افراج @عضو** يرجعها', '`/mod warn-roles` رتب التحذيرات • `/mod clear-warns`',
-    'كلها بلوق الإدارة. نصياً: ban/باند • kick/طرد • timeout/تايم • warn/تحذير • jail/سجن • release/افراج'] },
-  { k: 'eco', t: 'النقاط والستريك', i: 'flame', lines: [
-    '`/eco streak` روم الستريك • `/eco streak-panel` لوحة الستريك', '`/top send` أو `-توب`: صورة التوب + أزرار (ستريك / شات / فويس / تفاعلي / نقاط) وتتحدث لحالها', '`/eco config` الأسعار والحدود، ونقاط الستريك اليومي والتكت والتقييم • `/eco milestone` جوائز المراحل • `/eco stats`',
-    '`/points give|remove|set` • `/balance` رصيدك'] },
-  { k: 'ticket', t: 'التكت وتقييم الإداريين', i: 'ticket', lines: [
-    '`/ticket setup` الكاتجوري وروم اللوق ورتبة الإدارة وتفعيل التقييم', '`/ticket cat-add|cat-remove|cat-list` أقسام التكت (لكل قسم رتبة إداريين)', '`/ticket panel` نشر لوحة فتح التكت',
-    '`/ticket points claim:20 per_star:5` نقاط الاستلام ونقاط كل نجمة', '`/ticket stats` إحصائيات إداري • `/ticket staff-top` أفضل الإداريين',
-    'الإداري يستلم بزر **استلام** (ياخذ نقاط). عند **الإغلاق** صاحب التكت يقيّم الإداري من 1 إلى 5 (أو يتخطى) وينحفظ التقييم في اللوق.'] },
-  { k: 'rank', t: 'رتب الإداريين', i: 'up', lines: [
-    '`/myrank` أو `-رتبتي`: بطاقة تبين كم باقي للترقية (نقاط • تكت • أيام) + زر **طلب الترقية**',
-    '`/rank setup` اللوق وروم الطلبات ورتبة المراجعين وAdmin • `/rank role` ربط رتب السلم • `/rank req` تعديل الشروط • `/rank panel` نشر لوحة الشرح',
-    '`/rank enroll|check|promote|demote|admin|warn|unwarn|excuse` إدارة الأعضاء',
-    'النقاط = تكت×10 + كل 100 رسالة×5 + كل ساعة فويس×3. العدّادات تبدأ من صفر بعد كل ترقية، وكل إنذار يأخر الترقية 7 أيام.'] },
-  { k: 'promo', t: 'الترقيات بالنقاط', i: 'up', lines: [
-    '`/promo add points:500 role:@رتبة source:` درجة بالسلم (كل النقاط المكتسبة، أو نقاط التكت فقط للإداريين)', '`/promo remove|list|log|mode|progress`',
-    'الرتبة تنعطى تلقائياً أول ما توصل النقاط (فحص كل دقيقة)، والعضو يشوف ترقيته القادمة في `/balance`.'] },
-  { k: 'shop', t: 'المتجر والمهام', i: 'cart', lines: [
-    '`/shop add-role|add-shield|add-code|add-manual` إضافة منتج', '`/shop remove|list|panel|log`', '`/task add|remove|list|panel` مهام رابط تعطي نقاط'] },
-  { k: 'auto', t: 'الردود والأرشيف والرتب', i: 'chat', lines: [
-    '`/autoreply add|edit|list|remove|channels` ردود تلقائية (كلمة ← رد، بجملة أو نفس الكلمة، رومات وسماح برتبة)',
-    '`/archive channel|mode|role|save|show` أرشيف: رد على رسالة واكتب **ارشيف** (أو آيدي/رابط الرسالة + ارشيف)',
-    '`/rolecmd add|list|remove` أمر رتبة: مثل **صور @عضو** يعطيه الرتبة'] },
-  { k: 'social', t: 'السوشل', i: 'link', lines: ['`/social add` ربط حساب (تيك توك/يوتيوب/تويتش/كيك/انستقرام/X/RSS)', '`/social list` • `/social test` إشعار تجريبي • `/social remove`'] },
-  { k: 'apply', t: 'التقديمات', i: 'doc', lines: ['`/apply create` • `/apply question-add|question-remove`', '`/apply panel` نشر اللوحة • `/apply toggle` فتح/قفل • `/apply list|delete`'] },
-  { k: 'content', t: 'التعليمات والخريطة', i: 'rename', lines: ['`/sticky set|remove|list` تعليمات ثابتة تنزل تحت كل رسالة', '`/map add|remove|list|publish` خريطة السيرفر'] },
-  { k: 'setup', t: 'اللوقات والإعدادات', i: 'gear', lines: [
-    '`/setup logs` تحديد روم لوق • `/setup logs-auto` ينشئ قنوات اللوقات', '`/prefix set|mode|show` البريفكس: بريفكس / بدون / الاثنين',
-    '**الداشبورد** تقدر تضبط منه كل شي (تبويب الضبط).'] },
-  { k: 'host', t: 'الحالة والنسخ', i: 'bot', lines: [
-    '`/حالة` التحكم بالحالة',
-    '`/backup` نسخة الحين • `/restore` استرجاع من ملف'] },
-];
-// أوامر الإدارة والحماية النصية (كانت مساعدة Police)
-{
-  const { META, CATS } = require('./core')('meta');
-  const by = {};
-  for (const [name, m] of Object.entries(META)) (by[m[0]] ||= []).push(`\`-${name}\``);
-  SECTIONS.push({ k: 'text', t: 'الإدارة والحماية النصية', i: 'shield', lines: Object.entries(by).map(([c, l]) => `**${CATS[c]}:** ${l.join(' ')}`) });
-}
-
-function payload(key) {
-  const sec = SECTIONS.find(s => s.k === key);
-  const body = sec ? sec.lines.map(l => `• ${l}`).join('\n')
-    : SECTIONS.map(s => `${E(s.i)} **${s.t}** — ${s.lines.length}`).join('\n') + '\n\nاختر قسم من القائمة تحت عشان تشوف أوامره.';
-  const menu = new StringSelectMenuBuilder().setCustomId('hp:sel').setPlaceholder('اختر قسم').addOptions([
-    { label: 'كل الأقسام', value: 'all' },
-    ...SECTIONS.map(s => ({ label: s.t, value: s.k, ...(X(s.i) ? { emoji: X(s.i) } : {}) })),
-  ]);
-  return ui.msg(ui.box({ title: sec ? `${E(sec.i)} ${sec.t}` : `${E('list')} الأوامر`, body, rows: [new ActionRowBuilder().addComponents(menu)], footer: `${BRAND} • /help` }));
-}
-const command = i => i.reply({ ...payload(null), flags: ui.V2 | ui.EPH });
-const handle = i => i.isStringSelectMenu() && i.update(payload(i.values[0] === 'all' ? null : i.values[0]));
-
-module.exports = { payload, command, handle };
+// /help أو /الاوامر: اسم كل أمر + شرح بسيط (ينبني تلقائياً من الأوامر المسجلة)
+module.exports = require('./slash').help;
 };
 
 /* ================= channels ================= */
