@@ -183,7 +183,7 @@ async function boot() {
 
 // القائمة الجانبية: [عنوان المجموعة, [[المفتاح, الاسم, الأيقونة]]] — اللي يبدأ بـ p: من أنظمة Police
 const MENU = [
-  ['الرئيسية', [['overview', 'نظرة عامة', 'home'], ['status', 'الحالة', 'pulse']]],
+  ['الرئيسية', [['overview', 'نظرة عامة', 'home'], ['status', 'الحالة', 'pulse'], ['commands', 'كل الأوامر', 'sliders']]],
   ['الترحيب والرتب', [['p:welcome', 'الترحيب', 'home'], ['p:leo', 'رتب الرياكشن والأزرار', 'link'], ['p:custom', 'الرتب المخصصة', 'gear']]],
   ['الحماية والإدارة', [['p:protect', 'الحماية', 'lock'], ['jail', 'السجن', 'lock'], ['p:jail', 'البلاك ليست', 'lock'], ['p:mod', 'إدارة الأعضاء', 'sliders'], ['p:logs', 'اللوقات', 'box'], ['p:tickets', 'التكت', 'box']]],
   ['الردود والرسائل', [['auto', 'الردود', 'chat'], ['p:replies', 'ردود Police', 'chat'], ['p:auto', 'الخط والرياكشن', 'chat'], ['p:send', 'الإرسال والتجهيز', 'chat']]],
@@ -218,6 +218,20 @@ const policeView = async k => put(`<iframe src="/police/?embed=${k}&g=${encodeUR
 const empty = t => `<div class="empty">${t}</div>`;
 
 const views = {
+  async commands() {
+    const data = await api('commands?guild=' + G);
+    const total = data.reduce((a, s) => a + s.list.length, 0);
+    put(`<div class="card"><input id="cq" placeholder="ابحث في ${total} أمر..."></div>` + (data.map(s => `<div class="card cs"><h3 style="margin-bottom:8px">${esc(s.title)} (${s.list.length})</h3>` +
+      s.list.map(c => `<div class="cr" style="padding:8px 0;border-top:1px solid var(--b)"><b dir="auto">${esc(c.slash)}</b>${c.text ? ` <span class="sub" dir="ltr">${esc(c.text)}</span>` : ''}<div class="sub">${esc(c.desc)}</div></div>`).join('') + '</div>').join('') || '<div class="card">الأوامر ما تسجلت للحين، انتظر البوت يشتغل وحدّث الصفحة.</div>'));
+    $('#cq').oninput = e => {
+      const q = e.target.value.trim().toLowerCase();
+      document.querySelectorAll('.cs').forEach(card => {
+        let n = 0;
+        card.querySelectorAll('.cr').forEach(r => { const ok = r.textContent.toLowerCase().includes(q); r.style.display = ok ? '' : 'none'; n += ok; });
+        card.style.display = n ? '' : 'none';
+      });
+    };
+  },
   async overview() {
     const o = await api('overview');
     const st = (i, l, v) => `<div class="stat"><div class="ic">${ic(i)}</div><span>${l}</span><b>${v}</b></div>`;
@@ -659,7 +673,7 @@ P.logs=['اللوقات','list',()=>[head('اللوقات','حدد روم لكل
  card('الروم العام',pick('كل اللوقات (افتراضي)','logs.all',TXT(),'أي نوع ما حددت له روم ينرسل هنا')),
  card('رومات مخصصة',hint('اختياري: روم مختلف لكل نوع'),H('div',{class:'grid'},Object.entries(D.meta.logTypes).map(([k,v])=>field(v,pickCore(TXT(),D.config.logs.types[k],val=>{const t={...D.config.logs.types};val?t[k]=val:delete t[k];set('logs.types',t)})))))]];
 P.welcome=['الترحيب','hand',()=>{const W=()=>D.config.welcome.pos,prev=H('div',{class:'prev'},H('img',{src:'/assets/welcome.png'}),H('i'));
- const upd=()=>{const p=W(),s=prev.querySelector('i').style;s.width=p.size/10+'%';s.height=p.size/6.06+'%';s.left=(p.x-p.size/2)/10+'%';s.top=(p.y-p.size/2)/6.06+'%'};setTimeout(upd,0);
+ const upd=()=>{const p=W(),s=prev.querySelector('i').style;s.width=p.size/10.42+'%';s.height=p.size/5.85+'%';s.left=(p.x-p.size/2)/10.42+'%';s.top=(p.y-p.size/2)/5.85+'%'};setTimeout(upd,0);
  const pn=(l,k)=>field(l,H('input',{type:'number',value:W()[k],onchange:e=>{set('welcome.pos.'+k,+e.target.value);upd()}}));
  return[head('الترحيب','رسالة وصورة عند دخول العضو'),
  card('الترحيب',H('div',{class:'grid'},pick('روم الترحيب','welcome.channel',TXT(),'بدون روم = الترحيب متوقف'),text('رسالة الخاص','welcome.dm','المتغيرات: {user} {server} — فاضي = بدون'))),
