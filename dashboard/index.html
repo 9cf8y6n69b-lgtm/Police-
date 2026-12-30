@@ -668,7 +668,7 @@ P.protect=['الحماية','shield',()=>[head('الحماية','فعّل نوع
  card('أنواع الحماية',H('div',{class:'grid'},[['badwords','فلتر الكلمات السيئة'],['spam','السبام'],['invites','دعوات السيرفر'],['links','الروابط الخارجية'],['repeat','تكرار الكلام'],['imgmulti','نفس الصورة في أكثر من روم']].map(([k,n])=>sw(n,'protect.'+k+'.on')))),
  card('الإعدادات',H('div',{class:'grid'},num('السبام: عدد الرسائل','protect.spam.count'),num('السبام: خلال كم ثانية','protect.spam.secs'),num('السبام: مدة التايم أوت (دقيقة)','protect.spam.timeoutMin'),num('تكرار الكلام: عدد المرات','protect.repeat.count'))),
  card('الكلمات والروابط',H('div',{class:'grid'},lines('الكلمات الممنوعة','protect.badwords.list','كلمة في كل سطر'),lines('الروابط المسموحة','protect.links.allow','دومين في كل سطر'))),
- card('الاستثناءات',H('div',{class:'grid'},chips('رتب معفاة','protect.exemptRoles',R()),chips('رومات معفاة','protect.exemptChannels',C())))]];
+ card('الاستثناءات',H('div',{class:'grid'},chips('رتب معفاة','protect.exemptRoles',R()),chips('رتب مسموح لها بالروابط','protect.links.exemptRoles',R()),chips('رومات معفاة','protect.exemptChannels',C())))]];
 P.logs=['اللوقات','list',()=>[head('اللوقات','حدد روم لكل نوع، أو روم واحد للكل'),
  card('الروم العام',pick('كل اللوقات (افتراضي)','logs.all',TXT(),'أي نوع ما حددت له روم ينرسل هنا')),
  card('رومات مخصصة',hint('اختياري: روم مختلف لكل نوع'),H('div',{class:'grid'},Object.entries(D.meta.logTypes).map(([k,v])=>field(v,pickCore(TXT(),D.config.logs.types[k],val=>{const t={...D.config.logs.types};val?t[k]=val:delete t[k];set('logs.types',t)})))))]];
@@ -685,7 +685,8 @@ P.replies=['الردود التلقائية','msg',()=>{const box=H('div'),save=
    field('الكلمة (Trigger)',H('input',{type:'text',value:a.t||'',onchange:e=>{a.t=e.target.value;save()}})),
    field('نوع الرد',H('select',{onchange:e=>{a.k=e.target.value;save();render()}},[['msg','رسالة'],['react','ريأكشن']].map(([v,t])=>H('option',{value:v,selected:(a.k||'msg')===v},t))))),
    a.k==='react'?field('الايموجيات (افصل بمسافة)',H('input',{type:'text',value:(a.e||[]).join(' '),onchange:e=>{a.e=e.target.value.split(/\s+/).filter(Boolean);save()}})):field('الرد',H('textarea',{onchange:e=>{a.r=e.target.value;save()}},a.r||''),'المتغيرات: [user] منشن العضو، [server] اسم السيرفر. ممكن رابط صورة.'),
-   H('div',{class:'row',style:'margin-top:12px'},H('div',{class:'grow'},swv('Wildcard',a.w,v=>{a.w=v;save()},'يرد لو الكلمة داخل الرسالة، وإلا لازم الرسالة تطابقها بالضبط')),H('button',{class:'btn r',onclick:()=>{L.splice(i,1);save();render()}},'حذف')))))};
+   field('الرتب اللي يرد عليها',chipsCore(R(),()=>a.roles||[],v=>{a.roles=v;save()}),'فاضي = يرد على الكل'),
+    H('div',{class:'row',style:'margin-top:12px'},H('div',{class:'grow'},swv('Wildcard',a.w,v=>{a.w=v;save()},'يرد لو الكلمة داخل الرسالة، وإلا لازم الرسالة تطابقها بالضبط')),H('button',{class:'btn r',onclick:()=>{L.splice(i,1);save();render()}},'حذف')))))};
  render();return[head('الردود التلقائية','نفس بروبوت: أول رد يتطابق هو اللي ينرسل'),box,H('button',{class:'btn',onclick:()=>{D.config.autoreplies.push({t:'',r:'',w:false,k:'msg',e:[]});render()}},'＋ إضافة رد')]}];
 P.auto=['الخط والرياكشن','zap',()=>{const box=H('div'),O=()=>D.config.autoreact,save=()=>set('autoreact',O());
  const render=()=>{box.innerHTML='';const e=Object.entries(O());if(!e.length)box.append(H('div',{class:'empty'},'ما فيه رياكشن تلقائي'));
@@ -702,7 +703,7 @@ P.auto=['الخط والرياكشن','zap',()=>{const box=H('div'),O=()=>D.conf
 P.jail=['البلاك ليست والسجن','lock',()=>[head('البلاك ليست والسجن','التجهيز من صفحة الإرسال، والإدارة من صفحة الأعضاء'),
  card('البلاك ليست',hint('العضو فيها ما يشوف أي روم، والرتبة ترجع له لو طلع ودخل'),H('div',{class:'grid'},pick('رتبة البلاك ليست','blacklist.role',R()),chips('رتب معفاة','blacklist.exemptRoles',R()))),
  card('السجن',hint('المؤقت يحسب فقط وهو داخل روم السجن'),H('div',{class:'grid'},pick('رتبة السجن','prison.role',R()),pick('الروم الصوتي للسجن','prison.voice',ONLY([2]))))]];
-P.tickets=['التكت','ticket',()=>{const T=D.config.tickets,box=H('div'),save=()=>set('tickets.cats',T.cats);T.transfers||=[];T.staffRoles||=[];
+P.tickets=['التكت','ticket',()=>{const res=H('div',{class:'res'}),T=D.config.tickets,box=H('div'),save=()=>set('tickets.cats',T.cats);T.transfers||=[];T.staffRoles||=[];
  const tbox=H('div'),tsave=()=>set('tickets.transfers',T.transfers),tdraw=()=>{tbox.innerHTML='';T.transfers.forEach((c,i)=>tbox.append(card(null,H('div',{class:'grid'},
    field('اسم القسم',H('input',{type:'text',value:c.name,onchange:e=>{c.name=e.target.value||'قسم';tsave()}})),
    field('الرتبة الخاصة',chipsCore(R(),()=>c.roles,v=>{c.roles=v;tsave()}))),
@@ -720,7 +721,7 @@ P.tickets=['التكت','ticket',()=>{const T=D.config.tickets,box=H('div'),save
  card('الصور',hint('اتركها فاضية للصور الافتراضية'),H('div',{class:'grid'},text('صورة اللوحة (رابط)','tickets.panelImage'),text('صورة داخل التكت (رابط)','tickets.insideImage'),text('صورة رسالة الطلبات (رابط)','tickets.requestImage'))),
  card('رتب الإدارة',chips('تنمنشن على الطلبات، وما يشوف التكت إلا اللي يقبله','tickets.staffRoles',R())),
  H('h3',{style:'margin:20px 0 10px'},'أقسام التحويل'),tbox,H('button',{class:'btn',onclick:()=>{T.transfers.push({id:'tr'+Date.now().toString(36),name:'قسم تحويل',roles:[]});tsave();tdraw()}},'＋ إضافة قسم تحويل'),
- H('h3',{style:'margin:20px 0 10px'},'الأقسام'),box,H('div',{class:'row'},H('button',{class:'btn',onclick:()=>{T.cats.push({id:Date.now().toString(36),name:'قسم جديد',desc:'',emoji:'',roles:[]});save();render()}},'＋ إضافة قسم'),H('button',{class:'btn g',onclick:()=>go('send')},ico('send'),'إرسال اللوحة'))]}];
+ H('h3',{style:'margin:20px 0 10px'},'الأقسام'),box,H('div',{class:'row'},H('button',{class:'btn',onclick:()=>{T.cats.push({id:Date.now().toString(36),name:'قسم جديد',desc:'',emoji:'',roles:[]});save();render()}},'＋ إضافة قسم'),H('button',{class:'btn g',onclick:()=>go('send')},ico('send'),'إرسال اللوحة'),H('button',{class:'btn',onclick:e=>run('ticketupdate',{},null,res,e.currentTarget)},'تحديث التكت')),res]}];
 P.custom=['الرتب المخصصة','star',()=>[head('الرتب المخصصة ورتب القروب','العضو يكتب "رولي" ويتحكم برتبته • وحدد مكان رتب القروب'),card(null,H('div',{class:'grid'},pick('روم "رولي"','custom.room',TXT()),pick('رتبة المرجع للرتب المخصصة','custom.anchor',R(),'رتب الأعضاء المخصصة تنحط تحتها مباشرة'))),card(null,H('div',{class:'grid'},pick('رتبة المرجع لرتب القروب','custom.groupAnchor',R(),'أي رتبة تنشئها بـ createrole أو createroles تنحط تحتها مباشرة')))]];
 P.bot=['حالة البوت','bot',()=>{const b=H('div');api('GET','/api/bot').then(s=>{const t=H('select',{},[['playing','يلعب'],['streaming','بث'],['watching','يشاهد'],['listening','يستمع'],['competing','يتنافس']].map(([v,n])=>H('option',{value:v,selected:s.type===v},n))),x=H('input',{type:'text',value:s.text||''}),u=H('input',{type:'text',value:s.url||''});
  b.append(card(null,H('div',{class:'grid'},field('النوع',t),field('النص',x),field('رابط البث (تويتش/يوتيوب)',u)),H('div',{class:'row',style:'margin-top:14px'},H('button',{class:'btn',onclick:()=>api('PUT','/api/bot',{type:t.value,text:x.value,url:u.value}).then(()=>toast('تم'))},'حفظ'),H('button',{class:'btn r',onclick:()=>api('PUT','/api/bot',{}).then(()=>toast('تم'))},'إزالة الحالة'))))});return[head('حالة البوت'),b]}];
