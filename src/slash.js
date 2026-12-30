@@ -449,6 +449,23 @@ function setHelp(body) {
   }
 }
 
+// كل الأوامر مقسمة (للداشبورد): نفس أقسام /help، ومعها الأمر النصي إن وجد
+function catalog(prefix = '!') {
+  const body = lastBody || [], used = new Set(SECTIONS.flatMap(s => s[2]));
+  const base = c => c.name.replace(/-\d+$/, '');
+  const rest = body.filter(c => !used.has(c.name) && !used.has(base(c))).map(c => c.name);
+  return [...SECTIONS, ['أخرى', 'list', rest]].map(([title, , names]) => ({
+    title,
+    list: names.flatMap(n => body.filter(c => c.name === n || base(c) === n)).flatMap(c => {
+      const subs = (c.options || []).filter(o => o.type === 1 || o.type === 2).flatMap(o => (o.type === 2 ? o.options.map(x => ({ ...x, name: `${o.name} ${x.name}` })) : [o]));
+      return (subs.length ? subs : [{ ...c, name: '' }]).map(x => {
+        const cmd = routes.get(`${c.name} ${x.name}`);
+        return { slash: `/${c.name}${x.name ? ` ${x.name}` : ''}`, desc: x.description || '', text: cmd ? `${prefix}${cmd}` : '' };
+      });
+    }),
+  })).filter(s => s.list.length);
+}
+
 function payload(key) {
   const page = pages[+key];
   const body = key != null && page ? page.body : 'اختر قسم من القائمة عشان تشوف أوامره.';
@@ -476,6 +493,6 @@ async function run(i) {
 }
 
 module.exports = {
-  build, deploy, onGuild, run, gate, handle, autocomplete, help, granted, outranks, shortcut,
+  build, deploy, catalog, onGuild, run, gate, handle, autocomplete, help, granted, outranks, shortcut,
   DEFAULT_SHORT, GRANT_GROUPS, POLICE,
 };

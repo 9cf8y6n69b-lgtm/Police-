@@ -423,6 +423,7 @@ function start(client, port, boot) {
       });
     }
 
+    if (p === '/api/commands') return json(res, 200, require('./slash').catalog(require('./core')('pdb').guild(guildOf(q.guild).id).prefix));
     if (p === '/api/guild') {
       const g = guildOf(q.id), list = types => g.channels.cache.filter(c => types.includes(c.type)).map(c => ({ id: c.id, name: c.name }));
       return json(res, 200, {
