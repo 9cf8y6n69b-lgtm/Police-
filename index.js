@@ -63,7 +63,7 @@ let dashStarted = false;
 const BASE = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.GuildModeration];
 
 function makeClient(withContent, withMembers = false) {
-  const client = new Client({ intents: [...BASE, ...(withContent ? [GatewayIntentBits.MessageContent] : []), ...(withMembers ? [GatewayIntentBits.GuildMembers] : [])], partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User, Partials.GuildMember] });
+  const client = new Client({ presence: status.toPresence(status.getTeem()), intents: [...BASE, ...(withContent ? [GatewayIntentBits.MessageContent] : []), ...(withMembers ? [GatewayIntentBits.GuildMembers] : [])], partials: [Partials.Message, Partials.Channel, Partials.Reaction, Partials.User, Partials.GuildMember] });
 
   client.on(Events.GuildCreate, g => require('./src/slash').onGuild(g));
   voice.start(client); social.start(client); eco.start(client); top.start(client); shop.start(client); jail.start(client); promo.start(client); ranks.start(client);

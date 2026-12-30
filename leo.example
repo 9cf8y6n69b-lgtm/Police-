@@ -3,3 +3,5 @@ TOKEN=
 PORT=3000
 DASHBOARD_PASSWORD=
 OWNER_IDS=
+# ايدي الحساب اللي توصله النسخ الاحتياطية
+BACKUP_USER_ID=
